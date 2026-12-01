@@ -1,0 +1,14 @@
+name: devicemesh_sim
+description: CLI simulator for DeviceMesh.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.0.0
+
+dependencies:
+  mesh_core:
+    path: ../../packages/mesh_core
+
+dev_dependencies:
+  lints: ^6.0.0

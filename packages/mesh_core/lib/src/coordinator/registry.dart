@@ -1,0 +1,69 @@
+import '../model/capabilities.dart';
+
+/// Lifecycle state of a node.
+enum NodeStatus { joining, alive, dead, left }
+
+/// Coordinator-side view of one node.
+class NodeRecord {
+  /// Creates a record.
+  NodeRecord({
+    required this.id,
+    required this.caps,
+    required this.consent,
+    required this.lastSeen,
+    this.status = NodeStatus.joining,
+  }) : joinedAt = lastSeen;
+
+  /// Node id.
+  final String id;
+
+  /// Latest capabilities.
+  Capabilities caps;
+
+  /// Latest consent.
+  Consent consent;
+
+  /// Lifecycle state.
+  NodeStatus status;
+
+  /// Last time anything was heard from the node.
+  DateTime lastSeen;
+
+  /// Smoothed round-trip time in ms (EWMA, alpha 0.3); 0 until measured.
+  double rttMs = 0;
+
+  /// Chunk ids currently assigned to this node.
+  final Set<String> inflight = {};
+
+  /// Chunks this node has completed.
+  int completed = 0;
+
+  /// When the node (last) joined.
+  DateTime joinedAt;
+
+  bool _hasRtt = false;
+
+  /// Folds a new RTT sample into [rttMs].
+  void addRttSample(double ms) {
+    rttMs = _hasRtt ? 0.3 * ms + 0.7 * rttMs : ms;
+    _hasRtt = true;
+  }
+}
+
+/// Collection of [NodeRecord]s keyed by id.
+class NodeRegistry {
+  final Map<String, NodeRecord> _nodes = {};
+
+  /// Record for [id], if any.
+  NodeRecord? operator [](String id) => _nodes[id];
+
+  /// Stores [r].
+  void put(NodeRecord r) => _nodes[r.id] = r;
+
+  /// All records.
+  List<NodeRecord> get all => List.unmodifiable(_nodes.values);
+
+  /// Records currently alive.
+  List<NodeRecord> get alive =>
+      _nodes.values.where((n) => n.status == NodeStatus.alive).toList();
+}

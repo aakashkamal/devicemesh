@@ -1,0 +1,26 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+pubspec.lock
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+*.g.dart.tmp
+coverage/
+# Android
+*.apk
+*.aab
+*.keystore
+local.properties
+.gradle/
+**/android/app/debug
+**/android/app/profile
+**/android/app/release
+captures/
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+# Bench output
+bench/out/*.csv
