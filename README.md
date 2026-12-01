@@ -1,0 +1,176 @@
+# DeviceMesh
+
+**Phones on the same Wi-Fi pair with one QR code and cooperatively behave like a single computer: one phone's camera frames are analysed by every other phone's CPU, and if one dies the work simply moves.**
+
+SNH'26 App Dev track, problem SNH-AD-04: *DeviceMesh: Phones That Cooperatively Become One Computer*.
+
+## The problem
+
+A drawer of old phones holds a lot of idle compute, sensors and radios, but each phone is an island. Pooling them normally needs a server, an account or a rooted device. DeviceMesh needs only a shared LAN and a one-time pairing.
+
+## What it does
+
+- **Mesh Vision (live demo).** One phone is the *coordinator*. A worker's camera streams frames to it; the coordinator spreads the frames over all consenting phones, each runs an on-device TFLite object detector (EfficientDet-Lite0), and the boxes come back, labelled with the phone that computed them.
+- **Sound.** The same pipeline for microphone audio, classified with YAMNet (521 AudioSet classes).
+- **Distributed batch benchmark.** A recorded set of frames is split into chunks and run across the mesh; the app reports wall time, throughput, per-node share, retries and exports a CSV. You can kill a phone mid-run and see the job still finish with 0 lost chunks.
+
+## SNH-AD-04 requirements map
+
+| Requirement | How | Where |
+|---|---|---|
+| Multi-device discovery | mDNS/NSD advert of the coordinator; QR invite; manual address + code fallback | `app/lib/services/nsd_discovery.dart`, `packages/mesh_core/lib/src/discovery.dart`, `app/lib/screens/join_screen.dart`, `join_sheets.dart` |
+| Capability exchange | Workers send `CAPS` (cores, CPU bench score, RAM, battery, charging, camera, mic, models) in `HELLO` and every 10 s | `packages/mesh_core/lib/src/model/capabilities.dart`, `worker/worker.dart`, `app/lib/services/device_profile.dart` |
+| Workload distribution | Scoring scheduler: bench x battery factor / (inflight+1) / RTT, consent- and model-aware | `packages/mesh_core/lib/src/coordinator/scheduler.dart` |
+| Distributed execution | Workers run registered handlers (`sim`, `noop`, `detect`, `sound`); sensors stream via `SENSOR_*` messages | `packages/mesh_core/lib/src/worker/worker.dart`, `app/lib/ml/models.dart`, `app/lib/sensors/` |
+| Device failure handling | 1 s heartbeats, dead after 3 missed, in-flight chunks requeued, chunk timeout 15 s, worker auto-reconnect with backoff | `packages/mesh_core/lib/src/coordinator/coordinator.dart`, `config.dart` |
+| Result aggregation | Idempotent per-chunk aggregator, ordered results, latency percentiles, CSV | `packages/mesh_core/lib/src/coordinator/aggregator.dart`, `metrics.dart` |
+| Security controls | X25519 + HKDF + AES-256-GCM, HMAC join-code proof, key pinning, replay guard, code rotation, per-sensor consent on both ends | `packages/mesh_core/lib/src/security/`, `transport/peer_connection.dart`, `app/lib/screens/sheets.dart` (Security sheet) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph C[Coordinator phone]
+    REG[Registry] --- SCH[Scheduler]
+    SCH --- AGG[Aggregator]
+    HB[Heartbeat] --- REG
+    SEC[Security: identity, join code, pins] --- REG
+    LS[LiveStreams] --- SCH
+    LW[Local worker handlers]
+  end
+  subgraph W1[Worker phone A]
+    S1[Sensors: camera / mic] --> H1[Handlers: detect / sound / sim]
+  end
+  subgraph W2[Worker phone B]
+    S2[Sensors] --> H2[Handlers]
+  end
+  W1 <-->|WebSocket, AES-256-GCM| C
+  W2 <-->|WebSocket, AES-256-GCM| C
+  NSD[(NSD / mDNS advert)] -.discovery.-> W1
+  QR[(QR invite: host, port, pub key, code)] -.pairing.-> W2
+```
+
+Any phone may take either role; the coordinator also runs a local worker so it contributes compute. All links are WebSockets (default port 47800) carrying a JSON header plus an optional binary body.
+
+### Protocol messages
+
+`hello`, `pairReq`, `pairOk`, `reject`, `caps`, `heartbeat`, `heartbeatAck`, `assign`, `result`, `cancel`, `consentChanged`, `leave`, `sensorStart`, `sensorStop`, `sensorData`, `members` (see `packages/mesh_core/lib/src/protocol/message.dart`). Every envelope has `type`, `from`, optional `to`, a per-connection strictly increasing `seq`, `ts` and a JSON `payload`.
+
+### Scheduling
+
+```
+score = benchScore x batteryFactor / (inflight + 1) / max(rttMs, 1)
+batteryFactor = 1.0 if charging; 0.05 if battery < 15%; else clamp(pct/100, 0.2, 1.0)
+```
+
+A node is eligible if it is alive, below its in-flight cap (default 2), has granted the consent the chunk requires (e.g. `compute`, `camera`), supports the task kind and is allowed by the chunk's optional node whitelist. The highest score wins; ties go to the lowest node id.
+
+### Failure handling
+
+- The coordinator pings every node each **1 s**; a node silent for **3 missed beats** (3 s) is declared dead and its in-flight chunks are requeued.
+- Chunks assigned for more than 15 s without a result are requeued (hung node).
+- Chunk ids are unique and the aggregator accepts the first result per id; late duplicates are counted and ignored (idempotent).
+- Live streams favour freshness: at most 2 unassigned frames per stream are kept (oldest dropped); frames held by a dead node are retried once only if younger than 1 s, otherwise dropped and counted (`droppedOnDeath`).
+- Workers reconnect with exponential backoff (100 ms to 5 s) and rejoin without re-entering the code (pinned).
+
+## Security model
+
+- **Identity.** Each node has a static X25519 key pair. The coordinator public key travels in the QR invite.
+- **Join code.** 80 random bits (16 Crockford base32 characters, `XXXX-XXXX-XXXX-XXXX`). It never crosses the wire: the worker sends `HMAC(code, workerPub || coordinatorPub || nodeId || nonce)` and the coordinator answers with a confirmation HMAC, so each side proves knowledge of the code and which keys it saw.
+- **Session keys.** X25519 shared secret + code + both nonces, expanded with HKDF-SHA256 (info `devicemesh v1`) into two keys, one per direction.
+- **Frames.** AES-256-GCM; nonce = direction id + sequence number; marker and sequence are authenticated data. The whole envelope is encrypted.
+- **Replay guard.** Inner sequence must equal the outer one and strictly increase; replayed or out-of-order frames are dropped and counted.
+- **Key pinning.** After a successful pairing the coordinator pins nodeId to public key; a different key for the same node id is refused.
+- **Code rotation.** Rotating the code (Security sheet) stops it working for new joins; pinned nodes can still reconnect.
+- **Consent.** Camera, microphone and compute are separate toggles on each phone. The worker refuses a sensor it has not consented to, and the coordinator will not schedule work needing a consent the node lacks (enforced on both ends). Changing consent mid-session requeues affected chunks.
+- **Not protected.** Keys are static, so there is no forward secrecy beyond per-session nonces: stealing a phone's stored key plus the code lets an attacker decrypt recorded traffic of sessions where they also captured both nonces. A malicious phone that knows the code can join; it can then see the frames it is given. Traffic metadata (sizes, timing) and NSD adverts are visible on the LAN. The system is LAN-only; there is no internet relay, no cleartext-traffic hardening beyond the app's own encryption (the manifest allows cleartext, and the app can turn encryption off for crypto-overhead measurement in Settings). Debug builds print the invite (including the join code) to logcat.
+
+## Consent and privacy
+
+Nothing leaves the LAN and nothing is stored on a server. Camera frames and audio windows are processed in memory by the phones that received them; the coordinator keeps the latest frame only to draw boxes. Each phone shows a clear indicator when its camera or mic is being used and can switch it off at any time; a recorded benchmark dataset is stored only on the phone that recorded it.
+
+## Build and run
+
+Prerequisites: Flutter (Dart SDK ^3.11.4), Android SDK, JDK 17, one or more Android 8+ (minSdk 26) phones or emulators.
+
+```
+cd app
+flutter pub get
+flutter run                          # debug on a connected device
+flutter build apk --release          # universal release APK
+tools/build_release.sh               # check.sh + split-per-ABI + universal
+```
+
+### Joining phones
+
+1. On phone 1 choose *Coordinate*. It shows the mesh name, join code and a QR code.
+2. On other phones choose *Join* and either **scan the QR** (best: carries the key and code), pick the mesh under **Nearby** (NSD; asks for the code), or use **manual address**: host, port (47800) and code.
+3. Accept the camera/mic/compute consents you are happy with.
+
+If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot**, connect the others to it and join with the manual address (the hotspot phone is usually `192.168.43.1` on Android; the Coordinate screen shows the address).
+
+## Testing
+
+| What | How |
+|---|---|
+| Everything automated, one command | `tools/check.sh` (mesh_core analyze + tests x3, simulator scenarios, app analyze + tests; `--apk` also builds release) |
+| Simulator scenarios | in `tools/sim`: `dart run bin/sim.dart --kill-at 100` (crash), `--mode hang`, `--crypto-compare`, `--stream`, `--failover`, `--scale` |
+| On-device smoke test | `tools/e2e_emulators.sh [--vision]` boots three emulators, pairs them over the real app, asserts no handler/fatal errors and saves screenshots |
+| Real phones | `docs/device_test_checklist.md` |
+
+Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. **Needs real phones:** real camera throughput, thermal behaviour, battery-saver and OEM background-kill behaviour, NSD discovery on real Wi-Fi, multi-phone speed-up numbers.
+
+## Measured results
+
+### Real phones
+
+TBD, measured on 3 phones on <date>.
+
+| Metric | 1 phone | 2 phones | 3 phones |
+|---|---|---|---|
+| Benchmark wall time (s) |  |  |  |
+| Throughput (frames/s) |  |  |  |
+| Speed-up |  |  |  |
+| Live detection fps (in / out) |  |  |  |
+| Failure detection time (s) |  |  |  |
+| Chunks lost |  |  |  |
+| Crypto overhead |  |  |  |
+
+### Simulator (laptop processes, NOT phones)
+
+Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convolution chunks, encryption on). Not phone results.
+
+| Nodes | Wall (ms) | Chunks/s | Speed-up | Lost |
+|---|---|---|---|---|
+| 1 | 6935 | 43.3 | 1.00x | 0 |
+| 2 | 3642 | 82.4 | 1.90x | 0 |
+| 3 | 2546 | 117.8 | 2.72x | 0 |
+
+## Limitations and future work
+
+- Coordinator failover exists in `mesh_core` and the simulator (`--failover`, `MeshConfig.enableFailover`) but is **not wired into the app UI**; the app keeps it off, so losing the coordinator ends the session (workers keep trying to rejoin).
+- Live detection is bounded by camera frame rate (default 8 fps, max 30 requested), phone CPU and Wi-Fi; frames beyond capacity are dropped on purpose.
+- All phones must be on the same Wi-Fi (or one's hotspot). No internet relay.
+- Android only (iOS not built or tested).
+- Static keys, no forward secrecy (see above); no per-user accounts.
+- Models are fixed (detector and audio classifier); custom tasks need new handlers.
+
+## AI tools and third-party disclosure
+
+Claude Code (Anthropic) was used as a coding assistant. The participant designed the system, directed the work and reviewed the code.
+
+**App (`app/pubspec.yaml`):** flutter, cupertino_icons, flutter_riverpod, nsd, device_info_plus, battery_plus, network_info_plus, shared_preferences, uuid, wakelock_plus, mobile_scanner, qr_flutter, lucide_icons, animations, permission_handler, path_provider, share_plus, mesh_core (local), tflite_flutter, camera, record, app_links, image, crypto. Dev: flutter_test, flutter_lints, flutter_launcher_icons.
+
+**mesh_core (`packages/mesh_core/pubspec.yaml`):** cryptography. Dev: lints, test.
+
+**Simulator (`tools/sim/pubspec.yaml`):** mesh_core (local). Dev: lints.
+
+**Models** (details in `app/assets/models/README.md`, both Apache-2.0):
+- EfficientDet-Lite0 object detector (quantized, with built-in detection post-processing; 90-slot COCO label map), from Google's TF Lite Task Library model zoo.
+- YAMNet audio classifier, Google MediaPipe models; labels from the TensorFlow Models AudioSet class map.
+
+**Fonts:** Inter and Inter Tight, SIL Open Font License 1.1 (`app/assets/fonts/OFL.txt`).
+
+## License
+
+No project license file has been chosen yet; all rights reserved by the authors until one is added. Third-party components keep their own licenses (Apache-2.0 models, OFL fonts, pub.dev packages under their respective licenses).
