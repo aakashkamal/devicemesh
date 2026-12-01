@@ -44,7 +44,7 @@ class GlassSurface extends StatelessWidget {
     Widget body = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: br,
-        color: accent ? C.lime : Colors.white.withValues(alpha: opacity),
+        color: accent ? C.accent : Colors.white.withValues(alpha: opacity),
       ),
       child: padding == null ? child : Padding(padding: padding!, child: child),
     );

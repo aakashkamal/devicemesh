@@ -23,7 +23,7 @@ ThemeData buildAppTheme() {
     splashFactory: NoSplash.splashFactory,
     highlightColor: Colors.transparent,
     colorScheme: ColorScheme.fromSeed(
-      seedColor: C.lime,
+      seedColor: C.accent,
       brightness: Brightness.light,
     ).copyWith(primary: C.ink, onPrimary: Colors.white, surface: C.bgTop),
     textTheme: TextTheme(

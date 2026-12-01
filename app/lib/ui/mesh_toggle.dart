@@ -19,7 +19,7 @@ class MeshToggle extends StatefulWidget {
   final ValueChanged<bool>? onChanged;
   final String? label;
 
-  /// Off-state tuned for lime backgrounds.
+  /// Off-state tuned for accent backgrounds.
   final bool onAccent;
 
   @override

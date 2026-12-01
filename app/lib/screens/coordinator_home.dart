@@ -136,7 +136,7 @@ class CoordinatorHome extends ConsumerWidget {
             title: 'Nodes',
             caption: '$live online · ${s.offline} offline',
             control: Icon(LucideIcons.arrowUpRight,
-                size: 20, color: live > 0 ? C.limeInk : C.ink),
+                size: 20, color: live > 0 ? C.accentInk : C.ink),
             onTap: () => showNodesSheet(context, s.nodes),
           ),
           MeshTile(

@@ -7,8 +7,12 @@ abstract final class C {
   static const ink = Color(0xFF141414);
   static const ink2 = Color(0xFF5E5E5A);
   static const ink3 = Color(0xFF9A9994);
-  static const lime = Color(0xFFE4F88A);
-  static const limeInk = Color(0xFF1B2100);
+  /// Roasted coffee — the single accent (live/active only).
+  static const accent = Color(0xFF8B5E3C);
+  /// Latte — accent highlight on dark surfaces.
+  static const accentLight = Color(0xFFD6B896);
+  /// Crema — text/icons on the accent.
+  static const accentInk = Color(0xFFFBF4EC);
   static const ok = Color(0xFF4F9D69);
   static const warn = Color(0xFFD9A23B);
   static const bad = Color(0xFFD2553F);

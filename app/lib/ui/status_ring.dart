@@ -11,7 +11,7 @@ import 'motion.dart';
 
 enum RingMode { idle, working, connecting, bad }
 
-/// ~240px glass disc with a lime arc that sweeps while working.
+/// ~240px glass disc with a coffee arc that sweeps while working.
 class StatusRing extends ConsumerStatefulWidget {
   const StatusRing(
       {super.key, required this.mode, required this.child, this.size = 260});
@@ -90,7 +90,7 @@ class _RingPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 10
           ..strokeCap = StrokeCap.round;
-        canvas.drawArc(rect, a, 1.9, false, arc..color = C.lime);
+        canvas.drawArc(rect, a, 1.9, false, arc..color = C.accent);
       case RingMode.connecting:
         canvas.drawCircle(c, r, track..color = C.ink3.withValues(alpha: 0.22));
         final a = (t.value % 2200) / 2200 * 2 * math.pi;

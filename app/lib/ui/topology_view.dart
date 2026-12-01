@@ -213,7 +213,7 @@ class TopologyPainter extends CustomPainter {
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 1.5
-              ..color = C.lime.withValues(alpha: 0.9 * (1 - p)));
+              ..color = C.accent.withValues(alpha: 0.9 * (1 - p)));
       }
     }
 
@@ -264,7 +264,7 @@ class TopologyPainter extends CustomPainter {
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = C.lime);
+          ..color = C.accent);
     if (!demo) {
       final tp = _tp(label, 13, FontWeight.w600, Colors.white);
       tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
@@ -392,7 +392,7 @@ class TopologyPainter extends CustomPainter {
       switch (pk.kind) {
         case PacketKind.assign:
           final pos = _curve(g.center, to, span(t));
-          _dot(canvas, pos, 5.2, C.lime, outline: true, glow: true);
+          _dot(canvas, pos, 5.2, C.accent, outline: true, glow: true);
         case PacketKind.complete:
           final pos = _curve(g.center, to, span(1 - t));
           _dot(canvas, pos, 3.6, C.ink);
@@ -437,7 +437,7 @@ class TopologyPainter extends CustomPainter {
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1
-            ..color = C.limeInk.withValues(alpha: 0.35));
+            ..color = C.accentInk.withValues(alpha: 0.35));
     }
   }
 

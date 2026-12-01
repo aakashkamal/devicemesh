@@ -5,7 +5,7 @@ import '../theme/typography.dart';
 import 'glass_surface.dart';
 import 'pressable.dart';
 
-enum ButtonKind { lime, ink, glass, danger }
+enum ButtonKind { accent, ink, glass, danger }
 
 /// Pill button. Lime is the one hero action per screen.
 class MeshButton extends StatelessWidget {
@@ -30,7 +30,7 @@ class MeshButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final (Color? fill, Color fg) = switch (kind) {
-      ButtonKind.lime => (C.lime, C.limeInk),
+      ButtonKind.accent => (C.accent, C.accentInk),
       ButtonKind.ink => (C.ink, Colors.white),
       ButtonKind.glass => (null, C.ink),
       ButtonKind.danger => (null, C.bad),
@@ -64,7 +64,7 @@ class MeshButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(R.pill),
             border: Border.all(
                 color: Colors.white.withValues(
-                    alpha: kind == ButtonKind.lime ? 0.55 : 0.0)),
+                    alpha: kind == ButtonKind.accent ? 0.55 : 0.0)),
           ),
           alignment: Alignment.center,
           child: content,

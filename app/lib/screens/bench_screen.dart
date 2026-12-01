@@ -42,7 +42,7 @@ class _BenchScreenState extends ConsumerState<BenchScreen> {
         ),
         const SizedBox(height: Sp.s16),
         MeshButton(
-          kind: ButtonKind.lime,
+          kind: ButtonKind.accent,
           expand: true,
           height: 64,
           icon: LucideIcons.zap,
@@ -172,9 +172,9 @@ class _NodeBar extends StatelessWidget {
               height: 10,
               width: c.maxWidth * (count / max).clamp(0.0, 1.0),
               decoration: BoxDecoration(
-                  color: C.lime,
+                  color: C.accent,
                   borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: C.limeInk.withValues(alpha: 0.18))),
+                  border: Border.all(color: C.accentInk.withValues(alpha: 0.18))),
             ),
           ]),
         ),
@@ -200,9 +200,9 @@ class _ArcPainter extends CustomPainter {
     canvas.drawArc(r, 0, 2 * math.pi, false, p..color = Colors.white.withValues(alpha: 0.75));
     if (v > 0) {
       canvas.drawArc(r, -math.pi / 2, 2 * math.pi * v, false,
-          p..color = C.limeInk.withValues(alpha: 0.2)..strokeWidth = 16);
+          p..color = C.accent.withValues(alpha: 0.14)..strokeWidth = 16);
       canvas.drawArc(r, -math.pi / 2, 2 * math.pi * v, false,
-          p..color = C.lime..strokeWidth = 14);
+          p..color = C.accent..strokeWidth = 14);
     }
   }
 

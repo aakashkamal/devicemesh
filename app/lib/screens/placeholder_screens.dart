@@ -48,7 +48,7 @@ class _Placeholder extends StatelessWidget {
               const SizedBox(height: 24),
               const MeshButton(
                   label: 'Coming in the next build',
-                  kind: ButtonKind.lime,
+                  kind: ButtonKind.accent,
                   expand: true),
             ]),
           ),

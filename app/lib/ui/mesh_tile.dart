@@ -42,8 +42,8 @@ class MeshTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fg = accent ? C.limeInk : C.ink;
-    final sub = accent ? C.limeInk.withValues(alpha: 0.72) : C.ink2;
+    final fg = accent ? C.accentInk : C.ink;
+    final sub = accent ? C.accentInk.withValues(alpha: 0.72) : C.ink2;
     Widget tile = GlassSurface(
       accent: accent,
       padding: const EdgeInsets.all(16),
@@ -62,14 +62,14 @@ class MeshTile extends StatelessWidget {
                   height: 40,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: accent ? C.ink : Colors.white.withValues(alpha: 0.8),
+                    color: accent ? C.accentInk : Colors.white.withValues(alpha: 0.8),
                     border: Border.all(
                         color: Colors.white.withValues(alpha: accent ? 0.0 : 0.9)),
                   ),
                   child: Icon(icon,
                       size: 20,
                       color: accent
-                          ? C.lime
+                          ? C.accent
                           : (dim ? C.ink3 : C.ink)),
                 ),
                 if (!compact) ?control,

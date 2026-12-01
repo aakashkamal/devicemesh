@@ -237,7 +237,7 @@ class _Denied extends StatelessWidget {
         MeshButton(
             label: 'Open settings',
             onTap: onOpen,
-            kind: ButtonKind.lime,
+            kind: ButtonKind.accent,
             height: 44),
       ]),
     );
@@ -252,7 +252,7 @@ class _BracketPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round
-      ..color = C.lime;
+      ..color = C.accentLight;
     const l = 30.0;
     final w = size.width, h = size.height;
     for (final (dx, dy) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)]) {

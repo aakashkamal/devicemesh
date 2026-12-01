@@ -71,7 +71,7 @@ class RoleScreen extends ConsumerWidget {
                 title: 'Start a mesh',
                 caption: 'This phone coordinates',
                 control: const Icon(LucideIcons.arrowUpRight,
-                    size: 20, color: C.limeInk),
+                    size: 20, color: C.accentInk),
                 onTap: () {
                   ref.read(coordinatorProvider.notifier).start();
                   ref.read(appRouteProvider.notifier).go(AppRoute.coordinator);
