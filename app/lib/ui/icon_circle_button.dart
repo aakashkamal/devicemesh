@@ -55,9 +55,9 @@ class IconCircleButton extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 5),
             constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
             decoration: BoxDecoration(
-                color: C.accent, borderRadius: BorderRadius.circular(9)),
+                color: C.accentInk, borderRadius: BorderRadius.circular(9)),
             alignment: Alignment.center,
-            child: Text('$badge', style: T.caption(C.accentInk)),
+            child: Text('$badge', style: T.caption(C.accentFill)),
           ),
         ),
       ]);

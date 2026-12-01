@@ -30,7 +30,7 @@ class MeshButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final enabled = onTap != null;
     final (Color? fill, Color fg) = switch (kind) {
-      ButtonKind.accent => (C.accent, C.accentInk),
+      ButtonKind.accent => (C.accentFill, C.accentInk),
       ButtonKind.ink => (C.ink, Colors.white),
       ButtonKind.glass => (null, C.ink),
       ButtonKind.danger => (null, C.bad),

@@ -14,9 +14,10 @@ No gradients-for-decoration, no purple, no emoji, no drop-shadow soup, no generi
 | ink | `#141414` | primary text, active dock button fill, toggle "on" track |
 | ink2 | `#5E5E5A` | secondary text |
 | ink3 | `#9A9994` | captions, disabled |
-| accent (roast) | `#8B5E3C` | THE accent: hero tile fill, live packets, progress arcs |
-| accentLight (latte) | `#D6B896` | accent on dark surfaces (scanner brackets) |
-| accentInk (crema) | `#FBF4EC` | text/icons on the accent (5.2:1 contrast) |
+| accentFill (latte) | `#E8D5BE` | THE accent surface: the one active tile, primary button |
+| accentInk (espresso) | `#2B1A10` | text/icons on latte (~12:1 contrast) |
+| accent (roast) | `#8B5E3C` | thin data marks only: packets, progress arcs, bars — never behind text |
+| accentLight (light roast) | `#D6B896` | marks on dark surfaces (scanner brackets) |
 | ok | `#4F9D69` | alive dot |
 | warn | `#D9A23B` | suspect / low battery |
 | bad | `#D2553F` | dead / rejected |
@@ -33,7 +34,7 @@ The accent appears at most on ONE tile per screen + data marks. Status colors on
 ## Shape & spacing
 - 4pt grid; spacing 4 · 8 · 12 · 16 · 20 · 24 · 32. Screen padding 20.
 - Radius: tile 28, sheet 32 (top), small control 16, pill 999.
-- Tile anatomy (from the reference): round 40px icon badge top-left (white glass; crema with roast icon on the accent tile), control (toggle / chevron) top-right, title + caption bottom-left. Min tile height 148.
+- Tile anatomy (from the reference): round 40px icon badge top-left (white glass; espresso circle with latte icon on the accent tile), control (toggle / chevron) top-right, title + caption bottom-left. Min tile height 148.
 - Pill chips: height 32, glass, Inter 500 13.
 - Icon buttons: 44px circles, glass.
 - Dock: floating pill, 20 from bottom, glass, 4 circular 52px buttons; active = ink fill + white icon, others glass + ink icon. Icons: Lucide-style 1.75px stroke (use `lucide_icons` package), never filled Material icons.

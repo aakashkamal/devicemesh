@@ -69,7 +69,7 @@ class MeshTile extends StatelessWidget {
                   child: Icon(icon,
                       size: 20,
                       color: accent
-                          ? C.accent
+                          ? C.accentFill
                           : (dim ? C.ink3 : C.ink)),
                 ),
                 if (!compact) ?control,
