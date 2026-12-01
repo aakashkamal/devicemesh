@@ -1,7 +1,13 @@
 import 'package:animations/animations.dart';
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:mesh_core/mesh_core.dart';
+
+import 'services/coordinator_controller.dart';
 import 'screens/coordinator_shell.dart';
 import 'screens/join_screen.dart';
 import 'screens/role_screen.dart';
@@ -23,6 +29,46 @@ class _DeviceMeshAppState extends ConsumerState<DeviceMeshApp> {
   void initState() {
     super.initState();
     Future.microtask(() => ref.read(deviceProfileProvider.notifier).init());
+    _initLinks();
+  }
+
+  StreamSubscription<Uri>? _links;
+
+  Future<void> _initLinks() async {
+    try {
+      final al = AppLinks();
+      final first = await al.getInitialLink();
+      if (first != null) _onLink(first);
+      _links = al.uriLinkStream.listen(_onLink);
+    } catch (_) {}
+  }
+
+  Future<void> _onLink(Uri u) async {
+    if (u.scheme != 'devicemesh') return;
+    if (u.host == 'coordinate') {
+      ref.read(coordinatorProvider.notifier).start();
+      ref.read(appRouteProvider.notifier).go(AppRoute.coordinator);
+    } else if (u.host == 'join') {
+      try {
+        final inv = PairingInvite.fromUri(u);
+        // Wait for the device profile (node id) before joining.
+        for (var i = 0; i < 40 && !ref.read(deviceProfileProvider).ready; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        final err = await ref.read(workerProvider.notifier).joinInvite(inv);
+        if (err == null) {
+          ref.read(appRouteProvider.notifier).go(AppRoute.worker);
+        } else {
+          ref.read(rejoinErrorProvider.notifier).state = err;
+        }
+      } catch (_) {}
+    }
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
   }
 
   @override

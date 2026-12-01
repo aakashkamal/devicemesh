@@ -131,6 +131,18 @@ class BenchState {
 
 enum CoordPhase { idle, starting, running, error }
 
+class SceneEntry {
+  const SceneEntry(this.at, this.text, this.kind);
+  final DateTime at;
+  final String text;
+  final LogKind kind;
+}
+
+class PairedNode {
+  const PairedNode(this.id, this.name, this.fingerprint);
+  final String id, name, fingerprint;
+}
+
 class CoordinatorState {
   const CoordinatorState({
     this.phase = CoordPhase.idle,
@@ -144,6 +156,16 @@ class CoordinatorState {
     this.bench = const BenchState(),
     this.error,
     this.advertising = true,
+    this.inviteUri = '',
+    this.joinCode = '',
+    this.secure = false,
+    this.rejected = 0,
+    this.badFrames = 0,
+    this.replays = 0,
+    this.paired = const [],
+    this.localCompute = true,
+    this.scene = const [],
+    this.coordinatorPub = '',
   });
 
   final CoordPhase phase;
@@ -160,11 +182,19 @@ class CoordinatorState {
   /// False when NSD advertising failed (QR still works).
   final bool advertising;
 
+  /// `devicemesh://join?...` for the QR.
+  final String inviteUri;
+  final String joinCode, coordinatorPub;
+  final bool secure;
+  final int rejected, badFrames, replays;
+  final List<PairedNode> paired;
+  final bool localCompute;
+  final List<SceneEntry> scene;
+
   int get online => nodes.where((n) => n.alive).length;
   int get offline => nodes.length - online;
 
-  String get invitePayload => encodeInvite(InvitePayload(
-      meshId: meshId, host: ip ?? '', port: port, name: meshName));
+  String get invitePayload => inviteUri;
 
   CoordinatorState copyWith({
     CoordPhase? phase,
@@ -179,6 +209,16 @@ class CoordinatorState {
     String? error,
     bool clearError = false,
     bool? advertising,
+    String? inviteUri,
+    String? joinCode,
+    String? coordinatorPub,
+    bool? secure,
+    int? rejected,
+    int? badFrames,
+    int? replays,
+    List<PairedNode>? paired,
+    bool? localCompute,
+    List<SceneEntry>? scene,
   }) =>
       CoordinatorState(
         phase: phase ?? this.phase,
@@ -192,6 +232,16 @@ class CoordinatorState {
         bench: bench ?? this.bench,
         error: clearError ? null : (error ?? this.error),
         advertising: advertising ?? this.advertising,
+        inviteUri: inviteUri ?? this.inviteUri,
+        joinCode: joinCode ?? this.joinCode,
+        coordinatorPub: coordinatorPub ?? this.coordinatorPub,
+        secure: secure ?? this.secure,
+        rejected: rejected ?? this.rejected,
+        badFrames: badFrames ?? this.badFrames,
+        replays: replays ?? this.replays,
+        paired: paired ?? this.paired,
+        localCompute: localCompute ?? this.localCompute,
+        scene: scene ?? this.scene,
       );
 }
 
@@ -240,8 +290,12 @@ InvitePayload? decodeInvite(String raw) {
 /// A mesh found on the network or via QR.
 class MeshTarget {
   const MeshTarget(
-      {required this.meshId, required this.host, required this.port, required this.name});
-  final String meshId, host, name;
+      {required this.meshId,
+      required this.host,
+      required this.port,
+      required this.name,
+      this.pub = ''});
+  final String meshId, host, name, pub;
   final int port;
   Uri get uri => Uri(scheme: 'ws', host: host, port: port);
 }

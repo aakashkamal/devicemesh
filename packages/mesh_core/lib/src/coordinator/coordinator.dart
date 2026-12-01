@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -459,6 +460,7 @@ class MeshCoordinator {
         computeMs: cm,
         output: _map(p['output']),
         data: env.binary,
+        frame: chunk.data,
         sensorTs: chunk.sensorTs!,
       ));
       _emit(ChunkCompleted(chunk.id, node.id, now - assigned));
@@ -509,6 +511,20 @@ class MeshCoordinator {
   /// Handles one incoming HTTP request (WebSocket upgrade).
   Future<void> handleRequest(HttpRequest req) async {
     if (!WebSocketTransformer.isUpgradeRequest(req)) {
+      // Public mesh descriptor for manual (code-only) joins. Exposes only
+      // public data; joining still requires the code-keyed proof.
+      final sec = _sec;
+      if (req.method == 'GET' && req.uri.path == '/mesh' && sec != null) {
+        req.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode({
+            'v': 1,
+            'meshId': meshId,
+            'pub': sec.identity.publicKeyB64,
+          }));
+        await req.response.close();
+        return;
+      }
       req.response.statusCode = HttpStatus.notFound;
       await req.response.close();
       return;

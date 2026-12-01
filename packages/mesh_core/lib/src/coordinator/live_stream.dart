@@ -27,6 +27,7 @@ class LiveResult {
     required this.computeMs,
     this.output = const {},
     this.data,
+    this.frame,
     this.sensorTs = 0,
   });
 
@@ -50,6 +51,10 @@ class LiveResult {
 
   /// Handler output bytes.
   final Uint8List? data;
+
+  /// The sensor frame this result was computed from (kept on the coordinator,
+  /// so workers never need to send frames back).
+  final Uint8List? frame;
 
   /// Sensor timestamp (ms since epoch).
   final int sensorTs;

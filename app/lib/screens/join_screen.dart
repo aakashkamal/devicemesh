@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:mesh_core/mesh_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../services/models.dart';
@@ -9,6 +10,7 @@ import '../services/worker_controller.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../ui/ui.dart';
+import 'join_sheets.dart';
 
 typedef ViewfinderBuilder = Widget Function(void Function(String raw) onCode);
 
@@ -44,10 +46,10 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
     Future.microtask(() => ref.read(joinProvider.notifier).begin());
   }
 
-  Future<void> _connect(MeshTarget t) async {
+  Future<void> _connect(PairingInvite inv) async {
     final join = ref.read(joinProvider.notifier);
     join.setConnecting(true);
-    final err = await ref.read(workerProvider.notifier).join(t);
+    final err = await ref.read(workerProvider.notifier).joinInvite(inv);
     _handled = false;
     if (err != null) {
       join.setConnecting(false, error: err);
@@ -60,10 +62,14 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
 
   void _onCode(String raw) {
     if (_handled || ref.read(joinProvider).connecting) return;
-    final p = decodeInvite(raw);
-    if (p == null) return;
+    final PairingInvite inv;
+    try {
+      inv = PairingInvite.fromUri(Uri.parse(raw));
+    } catch (_) {
+      return;
+    }
     _handled = true;
-    _connect(MeshTarget(meshId: p.meshId, host: p.host, port: p.port, name: p.name));
+    _connect(inv);
   }
 
   @override
@@ -148,7 +154,7 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
             for (var i = 0; i < s.meshes.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: Entrance(index: i, child: _MeshRow(t: s.meshes[i], onTap: () => _connect(s.meshes[i]))),
+                child: Entrance(index: i, child: _MeshRow(t: s.meshes[i], onTap: () => showCodeSheet(context, s.meshes[i], _connect))),
               )
           else if (s.timedOut)
             const Padding(
@@ -161,7 +167,7 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                     'Same Wi-Fi? Some routers block devices from seeing each other — try a phone hotspot.',
               ),
             )
-          else ...[
+          else if (!s.timedOut) ...[
             Text('Looking for meshes on this Wi-Fi…', style: T.body14(C.ink2)),
             const SizedBox(height: 12),
             for (var i = 0; i < 2; i++)
@@ -170,6 +176,29 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                 child: SkeletonGlass(height: 64, radius: 20),
               ),
           ],
+          const SizedBox(height: 8),
+          Pressable(
+            onTap: () => showManualSheet(context, s.meshes, _connect),
+            semanticLabel: 'Enter manually',
+            child: GlassSurface(
+              radius: 22,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.8),
+                      border: Border.all(color: Colors.white)),
+                  child: const Icon(LucideIcons.keyboard, size: 20, color: C.ink),
+                ),
+                const SizedBox(width: 12),
+                Expanded(child: Text('Enter manually', style: T.label15())),
+                kChevron,
+              ]),
+            ),
+          ),
         ],
       ),
     );

@@ -32,7 +32,7 @@ class NsdDiscovery implements core.Discovery {
   }
 
   @override
-  Future<void> advertise(core.NodeAdvert a, {String name = ''}) async {
+  Future<void> advertise(core.NodeAdvert a, {String name = '', String pub = ''}) async {
     try {
       _reg = await nsd.register(nsd.Service(
         name: 'dm-${a.nodeId.substring(0, 8)}',
@@ -43,6 +43,7 @@ class NsdDiscovery implements core.Discovery {
           'nodeId': Uint8List.fromList(utf8.encode(a.nodeId)),
           'name': Uint8List.fromList(utf8.encode(name)),
           'role': Uint8List.fromList(utf8.encode(a.role.name)),
+          'pub': Uint8List.fromList(utf8.encode(pub)),
         },
       ));
     } catch (e) {
@@ -87,6 +88,7 @@ class NsdDiscovery implements core.Discovery {
         meshId: _txt(s.txt, 'meshId'),
         host: host,
         port: port,
+        pub: _txt(s.txt, 'pub'),
         name: _txt(s.txt, 'name').isEmpty ? (s.name ?? 'Mesh') : _txt(s.txt, 'name'));
     _found.add(core.NodeAdvert(
         nodeId: _txt(s.txt, 'nodeId'),

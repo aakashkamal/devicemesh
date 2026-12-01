@@ -1,0 +1,249 @@
+import 'dart:async';
+import 'dart:isolate';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mesh_core/mesh_core.dart';
+
+import '../ml/image_utils.dart';
+import 'coordinator_controller.dart';
+
+class Detection {
+  const Detection(this.label, this.score, this.box);
+  final String label;
+  final double score;
+
+  /// x0,y0,x1,y1 normalised to the upright frame.
+  final List<double> box;
+}
+
+class SoundLabel {
+  const SoundLabel(this.label, this.score);
+  final String label;
+  final double score;
+}
+
+class LiveState {
+  const LiveState({
+    this.starting = false,
+    this.running = false,
+    this.nodeId,
+    this.frame,
+    this.detections = const [],
+    this.labels = const [],
+    this.computedBy,
+    this.fpsIn = 0,
+    this.fpsOut = 0,
+    this.p95 = 0,
+    this.dropped = 0,
+    this.share = const {},
+    this.stopReason,
+    this.error,
+  });
+  final bool starting, running;
+  final String? nodeId;
+  final ui.Image? frame;
+  final List<Detection> detections;
+  final List<SoundLabel> labels;
+  final String? computedBy;
+  final double fpsIn, fpsOut;
+  final int p95, dropped;
+
+  /// nodeId -> frames in the last 10 s.
+  final Map<String, int> share;
+  final String? stopReason, error;
+
+  LiveState copyWith({
+    bool? starting,
+    bool? running,
+    String? nodeId,
+    ui.Image? frame,
+    List<Detection>? detections,
+    List<SoundLabel>? labels,
+    String? computedBy,
+    double? fpsIn,
+    double? fpsOut,
+    int? p95,
+    int? dropped,
+    Map<String, int>? share,
+    String? stopReason,
+    String? error,
+    bool clearReason = false,
+    bool clearError = false,
+  }) =>
+      LiveState(
+        starting: starting ?? this.starting,
+        running: running ?? this.running,
+        nodeId: nodeId ?? this.nodeId,
+        frame: frame ?? this.frame,
+        detections: detections ?? this.detections,
+        labels: labels ?? this.labels,
+        computedBy: computedBy ?? this.computedBy,
+        fpsIn: fpsIn ?? this.fpsIn,
+        fpsOut: fpsOut ?? this.fpsOut,
+        p95: p95 ?? this.p95,
+        dropped: dropped ?? this.dropped,
+        share: share ?? this.share,
+        stopReason: clearReason ? null : (stopReason ?? this.stopReason),
+        error: clearError ? null : (error ?? this.error),
+      );
+}
+
+abstract class LiveController extends Notifier<LiveState> {
+  String get sensor;
+  String get kind;
+  Map<String, dynamic> get params => const {};
+
+  LiveStream? _s;
+  StreamSubscription<LiveResult>? _sub;
+  Timer? _tick;
+  final _hist = <(int, String)>[];
+  final _seen = <String, int>{};
+  bool _converting = false;
+
+  @override
+  LiveState build() {
+    ref.onDispose(() => _tick?.cancel());
+    return const LiveState();
+  }
+
+  CoordinatorController get _cc => ref.read(coordinatorProvider.notifier);
+
+  Future<void> start(String nodeId) async {
+    final c = _cc.coordinator;
+    if (c == null || state.running || state.starting) return;
+    state = LiveState(starting: true, nodeId: nodeId);
+    try {
+      final s = _s = await c.startSensorStream(
+          sensorNodeId: nodeId, sensor: sensor, processKind: kind, params: params);
+      state = state.copyWith(starting: false, running: true);
+      _hist.clear();
+      _sub = s.results.listen(_onResult);
+      _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _poll(s));
+      s.closed.then((reason) {
+        if (_s != s) return;
+        _tick?.cancel();
+        _sub?.cancel();
+        _s = null;
+        state = state.copyWith(running: false, starting: false, stopReason: reason);
+      });
+    } on ConsentDenied {
+      state = LiveState(
+          error: 'That phone is not sharing its ${sensor == 'camera' ? 'camera' : 'microphone'}.');
+    } catch (e) {
+      state = LiveState(error: 'Could not start. $e');
+    }
+  }
+
+  Future<void> stop() async {
+    await _s?.stop();
+  }
+
+  void _poll(LiveStream s) {
+    final st = s.stats;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _hist.removeWhere((e) => now - e.$1 > 10000);
+    final share = <String, int>{};
+    for (final e in _hist) {
+      share[e.$2] = (share[e.$2] ?? 0) + 1;
+    }
+    state = state.copyWith(
+        fpsIn: st.fpsIn,
+        fpsOut: st.fpsOut,
+        p95: st.p95Ms,
+        dropped: st.dropped + st.droppedOnDeath,
+        share: share);
+  }
+
+  void _onResult(LiveResult r) {
+    _hist.add((DateTime.now().millisecondsSinceEpoch, r.nodeId));
+    handle(r);
+  }
+
+  void handle(LiveResult r);
+
+  /// Debounced scene entries: [key] re-announces after 4 s of absence.
+  void announce(String key, String text, String nodeId) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final last = _seen[key];
+    _seen[key] = now;
+    if (last == null || now - last > 4000) {
+      _cc.addScene('$text (${_cc.nameOf(nodeId)})');
+    }
+  }
+
+  Future<void> showFrame(LiveResult r, int w, int h, int rot) async {
+    final d = r.frame ?? r.data;
+    if (d == null || _converting) return;
+    _converting = true;
+    try {
+      final (uw, uh) = uprightSize(w, h, rot);
+      final rgba = await Isolate.run(() => nv21ToRgba(d, w, h, rot));
+      final im = await _decode(rgba, uw, uh);
+      final old = state.frame;
+      state = state.copyWith(frame: im);
+      Future.delayed(const Duration(milliseconds: 200), () => old?.dispose());
+    } catch (_) {} finally {
+      _converting = false;
+    }
+  }
+
+  Future<ui.Image> _decode(Uint8List rgba, int w, int h) {
+    final c = Completer<ui.Image>();
+    ui.decodeImageFromPixels(
+        rgba, w, h, ui.PixelFormat.rgba8888, c.complete);
+    return c.future;
+  }
+}
+
+class VisionController extends LiveController {
+  @override
+  String get sensor => 'camera';
+  @override
+  String get kind => 'detect';
+  @override
+  Map<String, dynamic> get params => const {'fps': 8};
+
+  @override
+  void handle(LiveResult r) {
+    final objs = (r.output['objects'] as List?) ?? const [];
+    final det = [
+      for (final o in objs.cast<Map>())
+        Detection('${o['label']}', (o['score'] as num).toDouble(),
+            [for (final v in o['box'] as List) (v as num).toDouble()])
+    ];
+    state = state.copyWith(detections: det, computedBy: r.nodeId);
+    for (final d in det) {
+      announce('v:${d.label}', '${d.label} appeared', r.nodeId);
+    }
+    final w = (r.output['w'] as num?)?.toInt(), h = (r.output['h'] as num?)?.toInt();
+    if (w != null && h != null) {
+      showFrame(r, w, h, (r.output['rotation'] as num?)?.toInt() ?? 0);
+    }
+  }
+}
+
+class SoundController extends LiveController {
+  @override
+  String get sensor => 'mic';
+  @override
+  String get kind => 'sound';
+  @override
+  Map<String, dynamic> get params => const {'sr': 16000};
+
+  @override
+  void handle(LiveResult r) {
+    final ls = [
+      for (final o in ((r.output['labels'] as List?) ?? const []).cast<Map>())
+        SoundLabel('${o['label']}', (o['score'] as num).toDouble())
+    ];
+    state = state.copyWith(labels: ls, computedBy: r.nodeId);
+    if (ls.isNotEmpty) announce('s:${ls.first.label}', ls.first.label, r.nodeId);
+  }
+}
+
+final visionProvider =
+    NotifierProvider<VisionController, LiveState>(VisionController.new);
+final soundProvider =
+    NotifierProvider<SoundController, LiveState>(SoundController.new);

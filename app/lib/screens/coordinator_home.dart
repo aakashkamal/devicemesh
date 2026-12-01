@@ -57,12 +57,12 @@ class CoordinatorHome extends ConsumerWidget {
           IconCircleButton(
               icon: LucideIcons.bell,
               label: 'Activity',
-              onTap: () => showEventLogSheet(context, s.log)),
+              onTap: () => showEventLogSheet(context)),
           const SizedBox(width: 8),
           IconCircleButton(
               icon: LucideIcons.qrCode,
               label: 'Invite a phone',
-              onTap: () => showInviteSheet(context, s)),
+              onTap: () => showInviteSheet(context)),
         ]),
         const SizedBox(height: Sp.s16),
         if (s.phase == CoordPhase.error) ...[
@@ -96,7 +96,7 @@ class CoordinatorHome extends ConsumerWidget {
                         label: 'Show the code',
                         icon: LucideIcons.qrCode,
                         height: 44,
-                        onTap: () => showInviteSheet(context, s)),
+                        onTap: () => showInviteSheet(context)),
                   ]),
                 ),
             ]),
@@ -143,7 +143,7 @@ class CoordinatorHome extends ConsumerWidget {
             index: 3,
             icon: LucideIcons.camera,
             title: 'Vision',
-            caption: 'Day 3',
+            caption: 'Detect objects together',
             control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
             onTap: onVision,
           ),
@@ -151,7 +151,7 @@ class CoordinatorHome extends ConsumerWidget {
             index: 4,
             icon: LucideIcons.mic,
             title: 'Sound',
-            caption: 'Day 3',
+            caption: 'Listen together',
             control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
             onTap: onSound,
           ),
@@ -159,7 +159,9 @@ class CoordinatorHome extends ConsumerWidget {
             index: 5,
             icon: LucideIcons.lock,
             title: 'Security',
-            caption: 'Open · pairing next',
+            caption: s.secure
+                ? 'Paired · encrypted${s.rejected > 0 ? ' · ${s.rejected} rejected' : ''}'
+                : 'Open',
             control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
             onTap: () => showSecuritySheet(context),
           ),

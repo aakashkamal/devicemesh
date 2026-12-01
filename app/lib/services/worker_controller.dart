@@ -1,13 +1,18 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mesh_core/mesh_core.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../sensors/camera_source.dart';
+import '../sensors/mic_source.dart';
 import 'device_profile.dart';
+import 'ml_provider.dart';
 import 'models.dart';
 import 'nsd_discovery.dart';
 
@@ -94,6 +99,8 @@ class JoinController extends Notifier<JoinState> {
 
 enum WorkerStatus { connecting, idle, working, rejected, disconnected }
 
+enum Sharing { none, camera, mic }
+
 class WorkerState {
   const WorkerState({
     this.status = WorkerStatus.connecting,
@@ -106,6 +113,9 @@ class WorkerState {
     this.score = 0,
     this.cores = 1,
     this.lastTaskMs,
+    this.sharing = Sharing.none,
+    this.fps = 0,
+    this.message,
   });
   final int? lastTaskMs;
   final WorkerStatus status;
@@ -117,6 +127,11 @@ class WorkerState {
   final bool charging;
   final double score;
   final int cores;
+  final Sharing sharing;
+  final int fps;
+
+  /// Inline notice (permission denied etc).
+  final String? message;
 
   WorkerState copyWith({
     WorkerStatus? status,
@@ -128,6 +143,10 @@ class WorkerState {
     int? cores,
     String? coordinatorName,
     int? lastTaskMs,
+    Sharing? sharing,
+    int? fps,
+    String? message,
+    bool clearMessage = false,
   }) =>
       WorkerState(
         status: status ?? this.status,
@@ -140,8 +159,44 @@ class WorkerState {
         score: score ?? this.score,
         cores: cores ?? this.cores,
         lastTaskMs: lastTaskMs ?? this.lastTaskMs,
+        sharing: sharing ?? this.sharing,
+        fps: fps ?? this.fps,
+        message: clearMessage ? null : (message ?? this.message),
       );
 }
+
+/// Reports start/stop of a sensor to the UI.
+class _Tracked implements SensorSource {
+  _Tracked(this.inner, this.onStart, this.onStop);
+  final SensorSource inner;
+  final void Function(Map<String, dynamic>) onStart;
+  final VoidCallback onStop;
+  @override
+  Stream<SensorFrame> start(Map<String, dynamic> params) {
+    onStart(params);
+    return inner.start(params);
+  }
+
+  @override
+  Future<void> stop() async {
+    onStop();
+    await inner.stop();
+  }
+}
+
+/// The saved last invite (for "Rejoin").
+Future<PairingInvite?> loadLastInvite() async {
+  try {
+    final p = await SharedPreferences.getInstance();
+    final u = p.getString('lastInvite');
+    return u == null ? null : PairingInvite.fromUri(Uri.parse(u));
+  } catch (_) {
+    return null;
+  }
+}
+
+final lastInviteProvider =
+    FutureProvider.autoDispose<PairingInvite?>((ref) => loadLastInvite());
 
 class WorkerController extends Notifier<WorkerState> {
   MeshWorker? _w;
@@ -149,20 +204,36 @@ class WorkerController extends Notifier<WorkerState> {
   Timer? _capsTimer, _idleTimer;
   int _running = 0;
   final _startedAt = <String, int>{};
+  PairingInvite? _last;
 
   @override
   WorkerState build() => const WorkerState();
 
+  PairingInvite? get lastInvite => _last;
+
   /// Returns null on success, else a human error.
-  Future<String?> join(MeshTarget t) async {
+  Future<String?> joinInvite(PairingInvite inv) async {
+    _last = inv;
     final profile = ref.read(deviceProfileProvider);
     final ctl = ref.read(deviceProfileProvider.notifier);
     state = WorkerState(
-        coordinatorName: t.name,
+        coordinatorName: inv.name.isEmpty ? 'Mesh' : inv.name,
         score: profile.benchScore ?? 0,
         cores: profile.cores);
+    final prefs = await SharedPreferences.getInstance();
+    NodeIdentity? id;
+    final raw = prefs.getString('identity');
+    if (raw != null) {
+      try {
+        id = await NodeIdentity.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+    id ??= await NodeIdentity.generate();
+    await prefs.setString('identity', jsonEncode(await id.toJson()));
+    final ml = ref.read(mlServiceProvider);
+    await ml.load();
     final w = MeshWorker(profile.nodeId, const MeshConfig(),
-        capsProvider: ctl.buildCaps);
+        capsProvider: ctl.buildCaps, identity: id);
     w.registerHandler('sim', (input) async {
       final score = ref.read(deviceProfileProvider).benchScore ?? 40;
       final ms = (40 * (40 / max(score, 1))).clamp(20, 160).round();
@@ -173,14 +244,29 @@ class WorkerController extends Notifier<WorkerState> {
         ]
       });
     });
+    ml.registerAll(w.registerHandler);
+    w.registerSensor(
+        'camera',
+        _Tracked(
+            CameraSource(),
+            (p) => state = state.copyWith(
+                sharing: Sharing.camera, fps: (p['fps'] as num?)?.toInt() ?? 8),
+            () => state = state.copyWith(sharing: Sharing.none)));
+    w.registerSensor(
+        'mic',
+        _Tracked(
+            MicSource(),
+            (p) => state = state.copyWith(sharing: Sharing.mic),
+            () => state = state.copyWith(sharing: Sharing.none)));
     _sub = w.events.listen(_onEvent);
     try {
-      await w.connect(t.uri);
+      await w.connect(inv.wsUri, invite: inv);
     } catch (_) {
       await _sub?.cancel();
-      return 'Couldn’t reach ${t.name}. Check that you’re on the same Wi-Fi.';
+      return 'Couldn’t reach ${inv.name.isEmpty ? inv.host : inv.name}. Check that you’re on the same Wi-Fi.';
     }
     _w = w;
+    await prefs.setString('lastInvite', inv.toUri().toString());
     try {
       await WakelockPlus.enable();
     } catch (_) {}
@@ -233,10 +319,34 @@ class WorkerController extends Notifier<WorkerState> {
     }
   }
 
-  void setConsent(Consent c) {
+  Future<void> setConsent(Consent c) async {
     HapticFeedback.selectionClick();
-    _w?.setConsent(c);
-    state = state.copyWith(consent: c);
+    String? msg;
+    var next = c;
+    if (c.camera && !state.consent.camera) {
+      final ok = await _ask(Permission.camera);
+      if (!ok) {
+        next = next.copyWith(camera: false);
+        msg = 'Camera permission is off. Allow it in Android settings.';
+      }
+    }
+    if (c.mic && !state.consent.mic) {
+      final ok = await _ask(Permission.microphone);
+      if (!ok) {
+        next = next.copyWith(mic: false);
+        msg = 'Microphone permission is off. Allow it in Android settings.';
+      }
+    }
+    _w?.setConsent(next);
+    state = state.copyWith(consent: next, message: msg, clearMessage: msg == null);
+  }
+
+  Future<bool> _ask(Permission p) async {
+    try {
+      return (await p.request()).isGranted;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> leave() async {
@@ -258,3 +368,6 @@ final joinProvider =
     NotifierProvider<JoinController, JoinState>(JoinController.new);
 final workerProvider =
     NotifierProvider<WorkerController, WorkerState>(WorkerController.new);
+
+/// Error from a failed one-tap rejoin (role screen).
+final rejoinErrorProvider = StateProvider<String?>((ref) => null);

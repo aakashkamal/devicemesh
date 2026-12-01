@@ -68,6 +68,39 @@ void main() {
     }
   });
 
+  test('manual join with host+port+code (no QR key) pairs and works', () async {
+    await boot();
+    final resolved = await PairingInvite.resolve(
+        host: invite.host, port: invite.port, code: invite.code.toLowerCase());
+    expect(resolved.coordinatorPub, invite.coordinatorPub);
+    expect(resolved.meshId, invite.meshId);
+    final w = mk('m');
+    await w.connectInvite(resolved);
+    await waitFor(() => aliveCount(coord) == 1);
+    final r = await coord.submitJob('sim', inputs(20));
+    expect(r.lost, 0);
+  });
+
+  test('manual join with wrong code is rejected', () async {
+    await boot();
+    final resolved = await PairingInvite.resolve(
+        host: invite.host, port: invite.port, code: 'AAAA-AAAA-AAAA-AAAA');
+    final w = mk('m2');
+    final rej = rejection(w);
+    await w.connectInvite(resolved);
+    expect(await rej, isNotNull);
+    expect(aliveCount(coord), 0);
+  });
+
+  test('resolve rejects malformed code and unreachable host', () async {
+    expect(() => PairingInvite.resolve(host: '127.0.0.1', port: 1, code: 'nope'),
+        throwsFormatException);
+    await expectLater(
+        PairingInvite.resolve(host: '127.0.0.1', port: 1, code: 'AAAA-AAAA-AAAA-AAAA',
+            timeout: const Duration(seconds: 1)),
+        throwsA(anything));
+  });
+
   test('wrong code is rejected as unpaired', () async {
     await boot();
     final w = mk('bad');

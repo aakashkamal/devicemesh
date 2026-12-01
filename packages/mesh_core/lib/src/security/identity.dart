@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -152,6 +153,49 @@ class PairingInvite {
         'pub': coordinatorPub,
         'code': code,
       });
+
+  /// Builds an invite from what a person can type: host, port and join code.
+  ///
+  /// Fetches the coordinator's public key from `GET /mesh`. This is safe
+  /// without a QR code: a server that does not know [code] cannot produce the
+  /// PAIR_OK confirmation, and a relayed proof binds the key the worker saw,
+  /// so a substituted key fails at the real coordinator. Throws
+  /// [FormatException] for a malformed code and [IOException] /
+  /// [TimeoutException]-like errors when the host is unreachable.
+  static Future<PairingInvite> resolve({
+    required String host,
+    required int port,
+    required String code,
+    String name = '',
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final norm = JoinCode.normalize(code);
+    if (norm == null) throw const FormatException('bad join code');
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.get(host, port, '/mesh').timeout(timeout);
+      final res = await req.close().timeout(timeout);
+      if (res.statusCode != 200) {
+        throw HttpException('mesh descriptor: HTTP ${res.statusCode}');
+      }
+      final body = await utf8.decodeStream(res).timeout(timeout);
+      final j = jsonDecode(body);
+      if (j is! Map || j['pub'] is! String || j['meshId'] is! String) {
+        throw const FormatException('bad mesh descriptor');
+      }
+      unb64(j['pub'] as String); // validates base64
+      return PairingInvite(
+        meshId: j['meshId'] as String,
+        host: host,
+        port: port,
+        name: name,
+        coordinatorPub: j['pub'] as String,
+        code: JoinCode.format(norm),
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   /// Parses [toUri] output; throws [FormatException].
   factory PairingInvite.fromUri(Uri u) {

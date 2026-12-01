@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:crypto/crypto.dart' as hash;
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -14,6 +16,7 @@ import '../ui/motion.dart';
 import 'device_profile.dart';
 import 'models.dart';
 import 'nsd_discovery.dart';
+import 'ml_provider.dart';
 import 'providers.dart';
 
 class CoordinatorController extends Notifier<CoordinatorState> {
@@ -27,6 +30,7 @@ class CoordinatorController extends Notifier<CoordinatorState> {
   final _changed = <String, int>{};
   final _rejoined = <String>{};
   final _names = <String, String>{};
+  String _host = '';
 
   @override
   CoordinatorState build() => const CoordinatorState();
@@ -43,12 +47,45 @@ class CoordinatorController extends Notifier<CoordinatorState> {
         phase: CoordPhase.starting, meshId: meshId, meshName: profile.name);
     try {
       final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
-      final c = MeshCoordinator(nodeId, meshId, const MeshConfig());
+      final prefs = await SharedPreferences.getInstance();
+      final localOn = prefs.getBool('localCompute') ?? true;
+      final ml = ref.read(mlServiceProvider);
+      await ml.load();
+      final c = MeshCoordinator(
+        nodeId,
+        meshId,
+        const MeshConfig(),
+        secure: true,
+        localWorker: LocalWorkerConfig(
+            capsProvider: ref.read(deviceProfileProvider.notifier).buildCaps,
+            consent: Consent(compute: localOn)),
+      );
       _c = c;
-      final port = await c.start(port: 0);
+      ml.registerAll(c.registerLocalHandler);
+      c.registerLocalHandler('sim', (input) async {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        return const TaskOutput({
+          'detections': [
+            {'label': 'sim', 'conf': 0.9}
+          ]
+        });
+      });
+      int port;
+      try {
+        port = await c.start(port: 47800);
+      } catch (_) {
+        port = await c.start(port: 0);
+      }
       final ip = await _lanIp();
+      _host = ip ?? '';
       state = state.copyWith(
-          phase: CoordPhase.running, port: port, ip: ip ?? '', clearError: true);
+          phase: CoordPhase.running,
+          port: port,
+          ip: ip ?? '',
+          secure: true,
+          localCompute: localOn,
+          clearError: true);
+      _syncInvite();
       _sub = c.events.listen(_onEvent);
       _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
       try {
@@ -63,7 +100,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
                 host: ip ?? '',
                 port: port,
                 role: NodeRole.coordinator),
-            name: profile.name);
+            name: profile.name,
+            pub: c.security?.identity.publicKeyB64 ?? '');
       } catch (_) {
         state = state.copyWith(advertising: false);
       }
@@ -92,6 +130,56 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     final l = [LogLine(DateTime.now(), text, kind), ...state.log];
     state = state.copyWith(log: l.take(50).toList());
   }
+
+  MeshCoordinator? get coordinator => _c;
+
+  String get localId => _c?.nodeId ?? '';
+
+  void _syncInvite() {
+    final c = _c;
+    if (c == null || c.joinCode == null) return;
+    String uri = '';
+    try {
+      uri = c
+          .invite(host: _host.isEmpty ? '0.0.0.0' : _host, name: state.meshName)
+          .toUri()
+          .toString();
+    } catch (_) {}
+    state = state.copyWith(
+        inviteUri: uri,
+        joinCode: c.joinCode,
+        coordinatorPub: c.security?.identity.publicKeyB64 ?? '');
+  }
+
+  void rotateCode() {
+    _c?.rotateCode();
+    HapticFeedback.selectionClick();
+    _syncInvite();
+  }
+
+  Future<void> setLocalCompute(bool v) async {
+    _c?.setLocalConsent(Consent(compute: v));
+    state = state.copyWith(localCompute: v);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('localCompute', v);
+  }
+
+  /// Adds a scene-timeline entry (max 100).
+  void addScene(String text, [LogKind kind = LogKind.info]) {
+    final l = [SceneEntry(DateTime.now(), text, kind), ...state.scene];
+    state = state.copyWith(scene: l.take(100).toList());
+  }
+
+  String nameOf(String id) => _nameOf(id);
+
+  String _reasonText(String r) => switch (r) {
+        'consent' => 'stopped by owner',
+        'node_dead' => 'phone went offline',
+        'node_left' => 'phone left',
+        'coordinator_stopped' => 'mesh stopped',
+        'error' => 'phone could not start it',
+        _ => 'stopped',
+      };
 
   String _nameOf(String id) => _names[id] ?? 'A phone';
 
@@ -146,8 +234,17 @@ class CoordinatorController extends Notifier<CoordinatorState> {
             bench: state.bench.copyWith(done: e.completed, total: e.total));
       case JobCompleted():
         break;
-      case StreamStarted() || StreamStopped() || PairingRejected():
-        break;
+      case StreamStarted():
+        _log('${e.sensor == 'camera' ? 'Camera' : 'Microphone'} started on ${_nameOf(e.nodeId)}',
+            LogKind.info);
+      case StreamStopped():
+        _log(
+            '${_nameOf(e.nodeId)} ${e.reason == 'consent' ? 'sharing stopped by owner' : _reasonText(e.reason)}',
+            LogKind.info);
+      case PairingRejected():
+        final n = _names[e.nodeId];
+        _log('${n ?? 'A phone'} rejected — wrong code', LogKind.dead);
+        _refresh(force: true);
     }
   }
 
@@ -184,8 +281,19 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     for (final n in nodes) {
       _names[n.id] = n.name;
     }
+    final st = c.securityStats;
+    final pins = c.security?.pins ?? const <String, PinRecord>{};
+    final paired = [
+      for (final e in pins.entries)
+        PairedNode(e.key, _names[e.key] ?? 'A phone', _fp(e.value.pub))
+    ];
     state = state.copyWith(
         nodes: nodes,
+        rejected: st.rejectedPeers,
+        badFrames: st.badFrames,
+        replays: st.replays,
+        paired: paired,
+        joinCode: c.joinCode,
         metrics: MeshMetrics(throughput: thr, p50: pct(0.5), p95: pct(0.95)));
   }
 
@@ -257,6 +365,15 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     try {
       await SharePlus.instance.share(ShareParams(files: [XFile(path)]));
     } catch (_) {}
+  }
+
+  String _fp(String pubB64) {
+    try {
+      final d = hash.sha256.convert(unb64(pubB64)).bytes;
+      return d.take(4).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    } catch (_) {
+      return '--------';
+    }
   }
 
   Future<void> stop() async {

@@ -6,7 +6,7 @@ import '../theme/tokens.dart';
 import '../ui/ui.dart';
 import 'bench_screen.dart';
 import 'coordinator_home.dart';
-import 'placeholder_screens.dart';
+import 'vision_screen.dart';
 import 'settings_screen.dart';
 
 /// Tabs: Mesh, Vision, Bench, Settings (+ Sound pushed from a tile).

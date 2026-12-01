@@ -5,6 +5,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../services/coordinator_controller.dart';
 import '../services/device_profile.dart';
 import '../services/providers.dart';
+import '../services/worker_controller.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../ui/ui.dart';
@@ -61,7 +62,36 @@ class RoleScreen extends ConsumerWidget {
                   style: T.body15(C.ink2)),
             ]),
           ),
-          const SizedBox(height: Sp.s20),
+          const SizedBox(height: Sp.s16),
+          Builder(builder: (context) {
+            final last = ref.watch(lastInviteProvider).valueOrNull;
+            final err = ref.watch(rejoinErrorProvider);
+            if (err != null) {
+              return Padding(
+                  padding: const EdgeInsets.only(bottom: Sp.s12),
+                  child: ErrorState(message: err));
+            }
+            if (last == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: Sp.s12),
+              child: MeshButton(
+                label: 'Rejoin ${last.name.isEmpty ? last.host : last.name}',
+                icon: LucideIcons.history,
+                kind: ButtonKind.glass,
+                height: 48,
+                expand: true,
+                onTap: () async {
+                  final e = await ref.read(workerProvider.notifier).joinInvite(last);
+                  if (e != null) {
+                    ref.read(rejoinErrorProvider.notifier).state = e;
+                  } else {
+                    ref.read(rejoinErrorProvider.notifier).state = null;
+                    ref.read(appRouteProvider.notifier).go(AppRoute.worker);
+                  }
+                },
+              ),
+            );
+          }),
           Row(children: [
             Expanded(
               child: MeshTile(

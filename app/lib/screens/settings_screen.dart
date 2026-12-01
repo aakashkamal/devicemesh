@@ -46,6 +46,15 @@ class SettingsScreen extends ConsumerWidget {
         ]),
         const SizedBox(height: Sp.s12),
         _Group(index: 1, children: [
+          _Row(
+            label: 'This phone also computes',
+            value: s.localCompute ? 'On' : 'Off',
+            trailing: MeshToggle(
+                value: s.localCompute,
+                label: 'This phone also computes',
+                onChanged: (v) =>
+                    ref.read(coordinatorProvider.notifier).setLocalCompute(v)),
+          ),
           _Row(label: 'Network address', value: (s.ip ?? '').isEmpty ? 'Not on Wi-Fi' : '${s.ip}:${s.port}'),
           _Row(label: 'Mesh id', value: s.meshId.isEmpty ? '—' : s.meshId),
         ]),

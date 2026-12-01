@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../services/coordinator_controller.dart';
 import '../services/device_profile.dart';
 import '../services/models.dart';
 import '../theme/tokens.dart';
@@ -13,17 +14,17 @@ import '../ui/ui.dart';
 String hhmmss(DateTime t) =>
     '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}:${t.second.toString().padLeft(2, '0')}';
 
-void showInviteSheet(BuildContext context, CoordinatorState s) {
-  showMeshSheet(context, builder: (_) => InviteSheet(state: s));
+void showInviteSheet(BuildContext context, [CoordinatorState? _]) {
+  showMeshSheet(context, builder: (_) => const InviteSheet());
 }
 
-class InviteSheet extends StatelessWidget {
-  const InviteSheet({super.key, required this.state});
-  final CoordinatorState state;
+class InviteSheet extends ConsumerWidget {
+  const InviteSheet({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final hasIp = (state.ip ?? '').isNotEmpty;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(coordinatorProvider);
+    final hasIp = (state.ip ?? '').isNotEmpty && state.inviteUri.isNotEmpty;
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Text('Invite a phone', style: T.title22()),
       const SizedBox(height: 4),
@@ -36,7 +37,7 @@ class InviteSheet extends StatelessWidget {
             color: Colors.white, borderRadius: BorderRadius.circular(24)),
         child: hasIp
             ? QrImageView(
-                data: state.invitePayload,
+                data: state.inviteUri,
                 size: 208,
                 padding: EdgeInsets.zero,
                 backgroundColor: Colors.white,
@@ -53,9 +54,48 @@ class InviteSheet extends StatelessWidget {
                         style: TextStyle(fontFamily: 'Inter')))),
       ),
       const SizedBox(height: 16),
+      Text('Join code', style: T.caption()),
+      const SizedBox(height: 4),
+      SizedBox(
+        width: double.infinity,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(state.joinCode.isEmpty ? '····-····-····-····' : state.joinCode,
+              key: const ValueKey('joinCode'),
+              style: T.displaySize(30).copyWith(
+                  fontFamily: 'InterTight',
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2)),
+        ),
+      ),
+      const SizedBox(height: 4),
       Text(hasIp ? '${state.ip}:${state.port}' : 'Connect to Wi-Fi first',
-          style: T.label15()),
-      const SizedBox(height: 2),
+          style: T.tabular(T.caption())),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(
+          child: MeshButton(
+              label: 'Copy code',
+              icon: LucideIcons.copy,
+              kind: ButtonKind.glass,
+              height: 44,
+              onTap: state.joinCode.isEmpty
+                  ? null
+                  : () {
+                      Clipboard.setData(ClipboardData(text: state.joinCode));
+                    }),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: MeshButton(
+              label: 'New code',
+              icon: LucideIcons.refreshCw,
+              kind: ButtonKind.glass,
+              height: 44,
+              onTap: () => ref.read(coordinatorProvider.notifier).rotateCode()),
+        ),
+      ]),
+      const SizedBox(height: 12),
       Text('Both phones must be on the same Wi-Fi.', style: T.caption()),
       if (!state.advertising) ...[
         const SizedBox(height: 12),
@@ -66,46 +106,64 @@ class InviteSheet extends StatelessWidget {
   }
 }
 
-void showEventLogSheet(BuildContext context, List<LogLine> log) {
-  showMeshSheet(context, builder: (_) => EventLogSheet(log: log));
+void showEventLogSheet(BuildContext context, {bool scene = false}) {
+  showMeshSheet(context, builder: (_) => EventLogSheet(scene: scene));
 }
 
-class EventLogSheet extends StatelessWidget {
-  const EventLogSheet({super.key, required this.log});
-  final List<LogLine> log;
+class EventLogSheet extends ConsumerStatefulWidget {
+  const EventLogSheet({super.key, this.scene = false});
+  final bool scene;
+  @override
+  ConsumerState<EventLogSheet> createState() => _EventLogSheetState();
+}
+
+class _EventLogSheetState extends ConsumerState<EventLogSheet> {
+  late bool _scene = widget.scene;
 
   @override
   Widget build(BuildContext context) {
+    final s = ref.watch(coordinatorProvider);
+    final rows = _scene
+        ? [for (final e in s.scene) (e.at, e.text, e.kind)]
+        : [for (final e in s.log) (e.at, e.text, e.kind)];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Activity', style: T.title22()),
+      Text(_scene ? 'Scene' : 'Activity', style: T.title22()),
+      const SizedBox(height: 12),
+      GlassSegmented<bool>(
+          options: const [false, true],
+          value: _scene,
+          labelOf: (v) => v ? 'Scene' : 'Activity',
+          onChanged: (v) => setState(() => _scene = v)),
       const SizedBox(height: 16),
-      if (log.isEmpty)
-        const Center(
+      if (rows.isEmpty)
+        Center(
             child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 24),
+          padding: const EdgeInsets.symmetric(vertical: 24),
           child: EmptyState(
-              icon: LucideIcons.bell,
+              icon: _scene ? LucideIcons.eye : LucideIcons.bell,
               title: 'Nothing yet',
-              message: 'Joins, drops and runs show up here.',
+              message: _scene
+                  ? 'What the phones see and hear shows up here.'
+                  : 'Joins, drops and runs show up here.',
               compact: true),
         ))
       else
-        for (final l in log)
+        for (final l in rows)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(children: [
               StatusDot(
                   size: 7,
-                  color: switch (l.kind) {
+                  color: switch (l.$3) {
                     LogKind.join => C.ok,
                     LogKind.dead => C.bad,
                     LogKind.job => C.ink,
                     LogKind.info => C.ink3,
                   }),
               const SizedBox(width: 8),
-              Expanded(child: Text(l.text, style: T.body14())),
+              Expanded(child: Text(l.$2, style: T.body14())),
               const SizedBox(width: 8),
-              Text(hhmmss(l.at), style: T.tabular(T.caption())),
+              Text(hhmmss(l.$1), style: T.tabular(T.caption())),
             ]),
           ),
     ]);
@@ -222,16 +280,74 @@ void showNodesSheet(BuildContext context, List<NodeView> nodes) {
 }
 
 void showSecuritySheet(BuildContext context) {
-  showMeshSheet(
-      context,
-      builder: (_) => Column(children: [
-            Text('Open mesh', style: T.title22()),
-            const SizedBox(height: 8),
-            Text(
-                'Anyone on this Wi-Fi who scans the code can join. Pairing with a one-time token arrives in the next build.',
-                style: T.body15(C.ink2),
-                textAlign: TextAlign.center),
-          ]));
+  showMeshSheet(context, builder: (_) => const SecuritySheet());
+}
+
+class SecuritySheet extends ConsumerWidget {
+  const SecuritySheet({super.key});
+
+  Widget _cell(String k, String v) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.6),
+              borderRadius: BorderRadius.circular(R.small)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(k, style: T.caption()),
+            const SizedBox(height: 4),
+            Text(v, style: T.tabular(T.title18())),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(coordinatorProvider);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text('Security', style: T.title22())),
+        PillChip(
+            label: s.secure ? 'Encrypted' : 'Open',
+            leading: StatusDot(color: s.secure ? C.ok : C.warn, size: 7)),
+      ]),
+      const SizedBox(height: 4),
+      Text(
+          s.secure
+              ? 'Phones pair with a one-time code and every message is encrypted.'
+              : 'Anyone on this Wi-Fi can join.',
+          style: T.body14(C.ink2)),
+      const SizedBox(height: 16),
+      Row(children: [
+        _cell('Rejected attempts', '${s.rejected}'),
+        const SizedBox(width: 8),
+        _cell('Bad frames', '${s.badFrames}'),
+      ]),
+      const SizedBox(height: 8),
+      Row(children: [
+        _cell('Replays blocked', '${s.replays}'),
+        const SizedBox(width: 8),
+        _cell('Encryption', s.secure ? 'On' : 'Off'),
+      ]),
+      const SizedBox(height: 16),
+      Text('Paired phones', style: T.caption()),
+      const SizedBox(height: 8),
+      if (s.paired.isEmpty)
+        Text('No phones paired yet.', style: T.body14(C.ink2))
+      else
+        for (final p in s.paired)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(children: [
+              const Icon(LucideIcons.shieldCheck, size: 18, color: C.ink),
+              const SizedBox(width: 10),
+              Expanded(
+                  child: Text(p.name,
+                      style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
+              Text('key ${p.fingerprint}', style: T.tabular(T.caption())),
+            ]),
+          ),
+    ]);
+  }
 }
 
 void showRenameSheet(BuildContext context, WidgetRef ref, String current) {

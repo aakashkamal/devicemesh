@@ -1,12 +1,61 @@
+import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../sensors/camera_source.dart';
+import '../sensors/mic_source.dart';
 import '../services/providers.dart';
 import '../services/worker_controller.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../ui/ui.dart';
+
+/// Live camera thumbnail; tests override with a placeholder.
+final previewBuilderProvider = Provider<Widget Function()>((ref) {
+  return () => StreamBuilder<CameraController?>(
+        stream: CameraSource.active.stream,
+        initialData: CameraSource.active.value,
+        builder: (_, snap) {
+          final c = snap.data;
+          if (c == null || !c.value.isInitialized) {
+            return const ColoredBox(color: C.ink);
+          }
+          return FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+                width: c.value.previewSize?.height ?? 1,
+                height: c.value.previewSize?.width ?? 1,
+                child: CameraPreview(c)),
+          );
+        },
+      );
+});
+
+class _LevelMeter extends StatelessWidget {
+  const _LevelMeter();
+  @override
+  Widget build(BuildContext context) => StreamBuilder<double>(
+        stream: MicSource.level.stream,
+        initialData: 0,
+        builder: (_, snap) => Container(
+          width: 64,
+          height: 4,
+          decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(2)),
+          alignment: Alignment.centerLeft,
+          child: AnimatedFractionallySizedBox(
+            duration: const Duration(milliseconds: 120),
+            widthFactor: (snap.data ?? 0).clamp(0.02, 1.0),
+            child: Container(
+                decoration: BoxDecoration(
+                    color: C.accent, borderRadius: BorderRadius.circular(2))),
+          ),
+        ),
+      );
+}
 
 class WorkerScreen extends ConsumerWidget {
   const WorkerScreen({super.key});
@@ -23,7 +72,7 @@ class WorkerScreen extends ConsumerWidget {
       WorkerStatus.idle => (RingMode.idle, 'Idle — waiting for work', C.ok),
       WorkerStatus.connecting => (RingMode.connecting, 'Connecting…', C.warn),
       WorkerStatus.disconnected => (RingMode.bad, 'Reconnecting…', C.bad),
-      WorkerStatus.rejected => (RingMode.bad, 'Not allowed to join', C.bad),
+      WorkerStatus.rejected => (RingMode.bad, 'Not allowed to join — wrong or expired code', C.bad),
     };
     final title = s.rttMs == null
         ? s.coordinatorName
@@ -83,6 +132,48 @@ class WorkerScreen extends ConsumerWidget {
               ),
             ),
           ),
+          if (s.sharing != Sharing.none) ...[
+            GlassSurface(
+              radius: 22,
+              padding: const EdgeInsets.all(8),
+              child: Row(children: [
+                if (s.sharing == Sharing.camera)
+                  ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: SizedBox(
+                          width: 56, height: 56, child: ref.watch(previewBuilderProvider)()))
+                else
+                  Container(
+                      width: 56,
+                      height: 56,
+                      decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.8),
+                          borderRadius: BorderRadius.circular(14)),
+                      child: const Icon(LucideIcons.mic, color: C.ink, size: 22)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                            s.sharing == Sharing.camera
+                                ? 'Sharing camera · ${s.fps} fps'
+                                : 'Sharing microphone',
+                            style: T.tabular(T.label15())),
+                        const SizedBox(height: 6),
+                        if (s.sharing == Sharing.mic)
+                          const _LevelMeter()
+                        else
+                          Text('The coordinator can see this view', style: T.caption()),
+                      ]),
+                ),
+                const StatusDot(color: C.ok, size: 7, pulse: true),
+                const SizedBox(width: 8),
+              ]),
+            ),
+            const SizedBox(height: Sp.s12),
+          ],
           Row(children: [
             tile(0, LucideIcons.camera, 'Camera', 'camera', s.consent.camera),
             const SizedBox(width: Sp.s12),
@@ -90,6 +181,10 @@ class WorkerScreen extends ConsumerWidget {
             const SizedBox(width: Sp.s12),
             tile(2, LucideIcons.cpu, 'Compute', 'compute', s.consent.compute),
           ]),
+          if (s.message != null) ...[
+            const SizedBox(height: Sp.s8),
+            Text(s.message!, style: T.caption(C.bad), textAlign: TextAlign.center),
+          ],
           const SizedBox(height: Sp.s16),
           Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
             PillChip(
@@ -102,6 +197,16 @@ class WorkerScreen extends ConsumerWidget {
             PillChip(label: '${s.cores} cores'),
           ]),
           const SizedBox(height: Sp.s8),
+          if (s.status == WorkerStatus.rejected)
+            MeshButton(
+              label: 'Scan again',
+              icon: LucideIcons.scan,
+              kind: ButtonKind.accent,
+              onTap: () async {
+                await ctl.leave();
+                ref.read(appRouteProvider.notifier).go(AppRoute.join);
+              },
+            ),
           Pressable(
             minSize: const Size(44, 44),
             onTap: () async {

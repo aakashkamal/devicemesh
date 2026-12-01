@@ -8,6 +8,8 @@ import 'package:mesh_core/mesh_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import 'ml_provider.dart';
+
 class DeviceProfileState {
   const DeviceProfileState({
     this.nodeId = '',
@@ -110,7 +112,7 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
       charging: charging,
       hasCamera: true,
       hasMic: true,
-      models: const ['sim'],
+      models: ref.read(mlServiceProvider).models,
       networkType: 'wifi',
       deviceModel: state.name,
     );
