@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mesh_core/mesh_core.dart';
+import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
 import 'package:network_info_plus/network_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -145,6 +145,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
         state = state.copyWith(
             bench: state.bench.copyWith(done: e.completed, total: e.total));
       case JobCompleted():
+        break;
+      case StreamStarted() || StreamStopped() || PairingRejected():
         break;
     }
   }

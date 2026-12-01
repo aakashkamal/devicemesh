@@ -2,13 +2,20 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
+
 import '../config.dart';
 import '../model/capabilities.dart';
 import '../protocol/codec.dart';
 import '../protocol/message.dart';
+import '../security/crypto.dart';
+import '../security/identity.dart';
 import '../transport/peer_connection.dart';
+import '../worker/task.dart';
 import 'aggregator.dart';
 import 'events.dart';
+import 'live_stream.dart';
+import 'metrics.dart';
 import 'registry.dart';
 import 'scheduler.dart';
 
@@ -47,10 +54,38 @@ class ChunkInput {
 }
 
 class _Session {
-  _Session(this.conn);
+  _Session(this.conn, this.remoteHost);
   final PeerConnection conn;
+  final String? remoteHost;
   String? nodeId;
   Timer? helloTimer;
+  bool helloBusy = false;
+}
+
+/// Configuration of the coordinator's own in-process worker.
+class LocalWorkerConfig {
+  /// Creates the config.
+  const LocalWorkerConfig({
+    required this.capsProvider,
+    this.consent = const Consent(),
+    this.maxInflight,
+  });
+
+  /// Supplies capabilities of this device.
+  final Future<Capabilities> Function() capsProvider;
+
+  /// Initial consent.
+  final Consent consent;
+
+  /// Concurrent chunk limit (null = `MeshConfig.maxInflightPerNode`).
+  final int? maxInflight;
+}
+
+class _Auth {
+  _Auth(this.code, this.workerPub, this.pubB64, this.nonceW);
+  final String code;
+  final Uint8List workerPub, nonceW;
+  final String pubB64;
 }
 
 class _Job {
@@ -71,11 +106,19 @@ class MeshCoordinator {
     DateTime Function()? now,
     FrameCodec Function()? codecFactory,
     MeshLogger? logger,
-  })  : _policy = policy ?? const AllowAllPolicy(),
+    bool secure = false,
+    CoordinatorSecurity? security,
+    this.localWorker,
+  })  : _sec = security,
+        _wantSecure = secure || security != null,
+        _policy = policy ?? const AllowAllPolicy(),
         _now = now ?? DateTime.now,
         _codecFactory = codecFactory ?? (() => const PlainCodec()),
         _log = logger,
         _scheduler = Scheduler(config);
+
+  /// Coordinator-side worker config, if the coordinator also computes.
+  final LocalWorkerConfig? localWorker;
 
   /// This coordinator's node id.
   final String nodeId;
@@ -92,6 +135,16 @@ class MeshCoordinator {
   final MeshLogger? _log;
   final Scheduler _scheduler;
 
+  CoordinatorSecurity? _sec;
+  final bool _wantSecure;
+  final _stats = SecurityStats();
+  late final MeshMetrics metrics = MeshMetrics(_stats);
+  final _streams = <String, LiveStream>{};
+  final _localHandlers = <String, TaskHandler>{};
+  final _localTokens = <String, int>{};
+  int _localSeq = 0, _streamSeq = 0;
+  Consent _localConsent = const Consent();
+  Timer? _periodicTimer;
   final _registry = NodeRegistry();
   final _conns = <String, PeerConnection>{};
   final _events = StreamController<MeshEvent>.broadcast();
@@ -122,26 +175,124 @@ class MeshCoordinator {
   /// Scheduler (exposes `scoreFor` for UIs).
   Scheduler get scheduler => _scheduler;
 
-  /// Hook for running a local worker on the coordinator itself (unused).
-  Future<void> Function(Chunk chunk)? localExecutor;
+  /// Security counters (rejected peers, bad frames, replays, crypto time).
+  SecurityStats get securityStats => _stats;
+
+  /// True when pairing is enforced.
+  bool get isSecure => _sec != null;
+
+  /// Current join code (`XXXX-XXXX-XXXX-XXXX`); null when not secure.
+  String? get joinCode => _sec?.code;
+
+  /// Coordinator generation (increments with every failover).
+  int get epoch => _sec?.epoch ?? 0;
+
+  /// Bound port once started.
+  int? get port => _server?.port;
+
+  /// Security state (identity, pins); used when promoting after failover.
+  CoordinatorSecurity? get security => _sec;
+
+  /// Active live streams.
+  List<LiveStream> get streams => List.unmodifiable(_streams.values);
+
+  /// The registry record of the coordinator's own worker, if any.
+  NodeRecord? get localNode => _registry[nodeId];
+
+  /// Current consent of the local worker.
+  Consent get localConsent => _localConsent;
+
+  /// QR payload for [host] (the coordinator's LAN address). Secure only.
+  PairingInvite invite({required String host, String name = ''}) {
+    final sec = _sec;
+    if (sec == null || _server == null) {
+      throw StateError('invite needs a started secure coordinator');
+    }
+    return PairingInvite(
+        meshId: meshId,
+        host: host,
+        port: _server!.port,
+        name: name,
+        coordinatorPub: sec.identity.publicKeyB64,
+        code: sec.code);
+  }
+
+  /// Issues a new join code. The old one stops working for NEW joins; already
+  /// pinned nodes can still reconnect. Returns the new code.
+  String rotateCode() {
+    final sec = _sec;
+    if (sec == null) throw StateError('coordinator is not secure');
+    sec.code = JoinCode.generate();
+    _sendMembers();
+    return sec.code;
+  }
+
+  /// Registers an in-process executor for [kind] (local worker).
+  void registerLocalHandler(String kind, TaskHandler handler) =>
+      _localHandlers[kind] = handler;
+
+  /// Changes the local worker's consent.
+  void setLocalConsent(Consent c) {
+    _localConsent = c;
+    final n = localNode;
+    if (n != null) _onConsent(n, c);
+  }
 
   /// Starts listening; returns the bound port.
   Future<int> start({int port = 0}) async {
     final server = await HttpServer.bind(InternetAddress.anyIPv4, port);
+    await startOnServer(server);
+    return server.port;
+  }
+
+  /// Starts serving on an already bound [server] (failover standby listener).
+  Future<void> startOnServer(HttpServer server) async {
+    if (_wantSecure && _sec == null) _sec = await CoordinatorSecurity.create();
+    final lw = localWorker;
+    if (lw != null) {
+      _localConsent = lw.consent;
+      final caps = await lw.capsProvider();
+      final rec = NodeRecord(
+          id: nodeId, caps: caps, consent: lw.consent, lastSeen: _now(), status: NodeStatus.alive)
+        ..isLocal = true
+        ..maxInflight = lw.maxInflight;
+      _registry.put(rec);
+      metrics.timeline(nodeId)
+        ..helloReceivedAt = _ms
+        ..pairedAt = _ms;
+      _emit(NodeJoined(nodeId, caps));
+    }
     _server = server;
-    server.listen(_onRequest, onError: (Object e) => _log?.call('server: $e'));
+    server.listen(handleRequest, onError: (Object e) => _log?.call('server: $e'));
     _hbTimer = Timer.periodic(config.heartbeatInterval, (_) => _heartbeatTick());
     final monMs = (config.heartbeatInterval.inMilliseconds ~/ 4).clamp(5, 250);
     _monTimer = Timer.periodic(Duration(milliseconds: monMs), (_) => _monitorTick());
-    return server.port;
+    _periodicTimer = Timer.periodic(config.capsInterval, (_) => _periodicTick());
+  }
+
+  Future<void> _periodicTick() async {
+    _sendMembers();
+    final lw = localWorker, n = localNode;
+    if (lw == null || n == null || _stopped) return;
+    try {
+      n.caps = await lw.capsProvider();
+      metrics.recordBattery(_ms, nodeId, n.caps.batteryPct, n.caps.charging);
+      _emit(NodeUpdated(nodeId));
+    } catch (e) {
+      _log?.call('local caps failed: $e');
+    }
   }
 
   /// Stops the server, closes connections and fails unfinished jobs.
   Future<void> stop() async {
     if (_stopped) return;
+    for (final id in _streams.keys.toList()) {
+      _stopStream(id, 'coordinator_stopped');
+    }
     _stopped = true;
     _hbTimer?.cancel();
     _monTimer?.cancel();
+    _periodicTimer?.cancel();
     final conns = _conns.values.toList();
     _conns.clear();
     await Future.wait(conns.map((c) => c.close(1001)));
@@ -152,6 +303,167 @@ class MeshCoordinator {
     _jobs.clear();
     await _events.close();
     await _results.close();
+  }
+
+  /// Test hook: the connection to [id].
+  PeerConnection? debugConnection(String id) => _conns[id];
+
+  // ---- sensor streams ----
+
+  /// Starts [sensor] ('camera' | 'mic') on [sensorNodeId]; every frame is
+  /// processed as a live chunk of [processKind] by any eligible node. Throws
+  /// [ConsentDenied] if the node's consent does not allow the sensor.
+  Future<LiveStream> startSensorStream({
+    required String sensorNodeId,
+    required String sensor,
+    required String processKind,
+    Map<String, dynamic> params = const {},
+    int maxPendingPerStream = 2,
+  }) async {
+    if (_stopped) throw StateError('coordinator stopped');
+    if (sensor != 'camera' && sensor != 'mic') {
+      throw ArgumentError.value(sensor, 'sensor');
+    }
+    final node = _registry[sensorNodeId];
+    if (node == null || node.status != NodeStatus.alive || node.isLocal) {
+      throw StateError('sensor node $sensorNodeId is not an alive remote node');
+    }
+    if (!node.consent.allows(sensor)) throw ConsentDenied(sensorNodeId, sensor);
+    final id = '$nodeId-s${++_streamSeq}';
+    late final LiveStream st;
+    st = LiveStream(id, sensorNodeId, sensor, processKind, maxPendingPerStream,
+        (reason) async => _stopStream(id, reason),
+        () => _pending.where((c) => c.streamId == id).length);
+    _streams[id] = st;
+    _conns[sensorNodeId]?.sendMessage(
+        MessageType.sensorStart, {'streamId': id, 'sensor': sensor, 'params': params},
+        to: sensorNodeId, ts: _ms);
+    _emit(StreamStarted(id, sensorNodeId, sensor));
+    return st;
+  }
+
+  void _stopStream(String id, String reason, {bool notify = true}) {
+    final st = _streams.remove(id);
+    if (st == null) return;
+    if (notify) {
+      _conns[st.sensorNodeId]?.sendMessage(
+          MessageType.sensorStop, {'streamId': id, 'reason': reason},
+          to: st.sensorNodeId, ts: _ms);
+    }
+    metrics.recordStream(st, reason);
+    _pending.removeWhere((c) => c.streamId == id);
+    for (final c in _chunks.values.where((c) => c.streamId == id).toList()) {
+      final h = _holder.remove(c.id);
+      _assignedAt.remove(c.id);
+      final n = h == null ? null : _registry[h];
+      if (n != null) {
+        n.inflight.remove(c.id);
+        _cancelOn(n, c.id);
+      }
+      _chunks.remove(c.id);
+    }
+    st.markClosed(reason);
+    _emit(StreamStopped(id, st.sensorNodeId, reason));
+  }
+
+  void _stopStreamsOf(String node, String reason, {bool notify = true}) {
+    for (final st in _streams.values.where((s) => s.sensorNodeId == node).toList()) {
+      _stopStream(st.streamId, reason, notify: notify);
+    }
+  }
+
+  void _onSensorData(NodeRecord node, Envelope env) {
+    final p = env.payload;
+    final st = _streams[p['streamId']];
+    if (st == null || st.sensorNodeId != node.id) return;
+    final seq = (p['seq'] as num?)?.toInt() ?? 0;
+    final ts = (p['ts'] as num?)?.toInt() ?? env.ts;
+    st.recordIn();
+    final chunk = Chunk(
+      id: '${st.streamId}-$seq',
+      jobId: st.streamId,
+      index: seq,
+      kind: st.processKind,
+      params: {
+        ..._map(p['params']),
+        'sensorTs': ts,
+        'seq': seq,
+        'streamId': st.streamId,
+        'sensor': st.sensor,
+      },
+      data: env.binary,
+      streamId: st.streamId,
+      sensorTs: ts,
+      receivedAtMs: _ms,
+    );
+    _chunks[chunk.id] = chunk;
+    _pending.add(chunk);
+    _schedule();
+    _trimLive(st);
+  }
+
+  /// Keeps at most `maxPendingPerStream` unassigned frames, dropping oldest.
+  void _trimLive(LiveStream st) {
+    var cnt = _pending.where((c) => c.streamId == st.streamId).length;
+    while (cnt > st.maxPendingPerStream) {
+      final i = _pending.indexWhere((c) => c.streamId == st.streamId);
+      final c = _pending.removeAt(i);
+      _chunks.remove(c.id);
+      st.dropped++;
+      cnt--;
+    }
+    st.recordPending();
+  }
+
+  void _requeueLive(Chunk chunk, NodeRecord from, String reason) {
+    final st = _streams[chunk.streamId];
+    if (st == null) {
+      _chunks.remove(chunk.id);
+      return;
+    }
+    final age = _ms - chunk.receivedAtMs!;
+    if (age > 1000 || chunk.attempts >= 1) {
+      _chunks.remove(chunk.id);
+      st.droppedOnDeath++;
+      _emit(ChunkRequeued(chunk.id, from.id, '$reason-dropped'));
+      return;
+    }
+    chunk.attempts++;
+    _pending.insert(0, chunk);
+    _emit(ChunkRequeued(chunk.id, from.id, reason));
+    _trimLive(st);
+  }
+
+  void _onLiveResult(NodeRecord node, Chunk chunk, Map<String, dynamic> p, Envelope env) {
+    if (p['error'] != null) {
+      if (_holder[chunk.id] == node.id) _requeue(chunk, node, 'error');
+      _schedule();
+      return;
+    }
+    final now = _ms;
+    final assigned = _assignedAt[chunk.id]?.millisecondsSinceEpoch ?? now;
+    _holder.remove(chunk.id);
+    _assignedAt.remove(chunk.id);
+    node.inflight.remove(chunk.id);
+    _chunks.remove(chunk.id);
+    final st = _streams[chunk.streamId];
+    if (st != null) {
+      final cm = (p['computeMs'] as num?)?.toInt() ?? 0;
+      node.completed++;
+      metrics.recordChunk(chunk.id, node.id, assigned, now, cm, true);
+      st.recordResult(LiveResult(
+        streamId: st.streamId,
+        seq: chunk.index,
+        nodeId: node.id,
+        latencyMs: now - chunk.sensorTs!,
+        computeMs: cm,
+        output: _map(p['output']),
+        data: env.binary,
+        sensorTs: chunk.sensorTs!,
+      ));
+      _emit(ChunkCompleted(chunk.id, node.id, now - assigned));
+    }
+    _schedule();
   }
 
   /// Submits a job and completes when every chunk has a result.
@@ -194,7 +506,8 @@ class MeshCoordinator {
 
   // ---- connection handling ----
 
-  Future<void> _onRequest(HttpRequest req) async {
+  /// Handles one incoming HTTP request (WebSocket upgrade).
+  Future<void> handleRequest(HttpRequest req) async {
     if (!WebSocketTransformer.isUpgradeRequest(req)) {
       req.response.statusCode = HttpStatus.notFound;
       await req.response.close();
@@ -202,18 +515,20 @@ class MeshCoordinator {
     }
     try {
       final ws = await WebSocketTransformer.upgrade(req);
-      _onSocket(ws);
+      _onSocket(ws, req.connectionInfo?.remoteAddress.address);
     } catch (e) {
       _log?.call('upgrade failed: $e');
     }
   }
 
-  void _onSocket(WebSocket ws) {
+  void _onSocket(WebSocket ws, String? remoteHost) {
     if (_stopped) {
       ws.close(1001).catchError((_) {});
       return;
     }
-    final s = _Session(PeerConnection(ws, _codecFactory(), selfId: nodeId, logger: _log));
+    final s = _Session(
+        PeerConnection(ws, _codecFactory(), selfId: nodeId, logger: _log, stats: _stats),
+        remoteHost);
     s.helloTimer = Timer(const Duration(seconds: 5), () {
       if (s.nodeId == null) s.conn.close(1008);
     });
@@ -224,7 +539,13 @@ class MeshCoordinator {
   void _onMessage(_Session s, Envelope env) {
     final id = s.nodeId;
     if (id == null) {
-      if (env.type == MessageType.hello) _onHello(s, env);
+      if (env.type == MessageType.hello && !s.helloBusy) {
+        s.helloBusy = true;
+        _onHello(s, env).catchError((Object e) {
+          _log?.call('hello failed: $e');
+          s.conn.close(1008);
+        }).whenComplete(() => s.helloBusy = false);
+      }
       return;
     }
     if (_conns[id] != s.conn) return;
@@ -241,6 +562,7 @@ class MeshCoordinator {
         }
       case MessageType.caps:
         node.caps = Capabilities.fromJson(_map(env.payload['caps']));
+        metrics.recordBattery(_ms, id, node.caps.batteryPct, node.caps.charging);
         _emit(NodeUpdated(id));
         _schedule();
       case MessageType.consentChanged:
@@ -249,6 +571,15 @@ class MeshCoordinator {
         _onResult(node, env);
       case MessageType.leave:
         _onLeave(node);
+      case MessageType.sensorData:
+        _onSensorData(node, env);
+      case MessageType.sensorStop:
+        final sid = env.payload['streamId'];
+        final st = sid is String ? _streams[sid] : null;
+        if (st != null && st.sensorNodeId == id) {
+          _stopStream(st.streamId, env.payload['reason']?.toString() ?? 'stopped',
+              notify: false);
+        }
       default:
         break;
     }
@@ -257,12 +588,81 @@ class MeshCoordinator {
   Map<String, dynamic> _map(Object? o) =>
       o is Map ? o.cast<String, dynamic>() : const {};
 
-  void _onHello(_Session s, Envelope env) {
+  void _reject(_Session s, String id, String reason) {
+    _stats.rejectedPeers++;
+    _emit(PairingRejected(id, reason));
+    s.conn.sendMessage(MessageType.reject, {'reason': reason}, ts: _ms);
+    s.conn.close(1008);
+  }
+
+  Future<_Auth?> _verifyHello(Envelope env, CoordinatorSecurity sec) async {
+    final p = env.payload;
+    final pubS = p['workerPub'], nonceS = p['nonce'], proofS = p['proof'];
+    if (pubS is! String || nonceS is! String || proofS is! String) return null;
+    if (p['nodeId'] != env.from) return null;
+    final Uint8List pub, nonce, proof;
+    try {
+      pub = unb64(pubS);
+      nonce = unb64(nonceS);
+      proof = unb64(proofS);
+    } on FormatException {
+      return null;
+    }
+    if (pub.length != 32 || nonce.length < 8) return null;
+    final pin = sec.pins[env.from];
+    if (pin != null && pin.pub != pubS) return null;
+    final codes = [sec.code, if (pin != null && pin.code != sec.code) pin.code];
+    for (final code in codes) {
+      final exp = await MeshCrypto.proof(
+          code: code,
+          workerPub: pub,
+          coordinatorPub: sec.identity.publicKey,
+          nodeId: env.from,
+          nonce: nonce);
+      if (MeshCrypto.constantTimeEquals(exp, proof)) {
+        return _Auth(code, pub, pubS, nonce);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _onHello(_Session s, Envelope env) async {
     final conn = s.conn;
+    final sec = _sec;
+    metrics.timeline(env.from).helloReceivedAt = _ms;
     if (!_policy.allow(env)) {
-      conn.sendMessage(MessageType.reject, {'reason': 'denied'}, ts: _ms);
-      conn.close(1008);
+      _reject(s, env.from, 'denied');
       return;
+    }
+    _Auth? auth;
+    Uint8List? nonceC;
+    ({SecretKey c2w, SecretKey w2c})? keys;
+    Uint8List? confirm;
+    var enc = false;
+    if (sec != null) {
+      auth = await _verifyHello(env, sec);
+      if (_stopped) return;
+      if (auth == null) {
+        _reject(s, env.from, 'unpaired');
+        return;
+      }
+      enc = config.encryption && (env.payload['enc'] as bool? ?? true);
+      nonceC = randomBytes(16);
+      keys = await MeshCrypto.sessionKeys(
+          own: sec.identity.keyPair,
+          remotePub: auth.workerPub,
+          code: auth.code,
+          nonceW: auth.nonceW,
+          nonceC: nonceC);
+      confirm = await MeshCrypto.confirm(
+          code: auth.code,
+          workerPub: auth.workerPub,
+          coordinatorPub: sec.identity.publicKey,
+          nonceW: auth.nonceW,
+          nonceC: nonceC,
+          enc: enc);
+      if (_stopped) return;
+      sec.pins[env.from] = PinRecord(auth.pubB64, auth.code);
     }
     s.helloTimer?.cancel();
     final id = env.from;
@@ -287,19 +687,62 @@ class MeshCoordinator {
         ..lastSeen = now
         ..joinedAt = now;
     }
+    node
+      ..host = s.remoteHost
+      ..listenPort = (env.payload['listenPort'] as num?)?.toInt()
+      ..pub = auth?.pubB64;
     node.status = NodeStatus.alive;
+    metrics.timeline(id).pairedAt = _ms;
+    metrics.recordBattery(_ms, id, caps.batteryPct, caps.charging);
     conn.sendMessage(
       MessageType.pairOk,
       {
         'meshId': meshId,
         'coordinatorId': nodeId,
         'heartbeatMs': config.heartbeatInterval.inMilliseconds,
+        if (sec != null) ...{
+          'coordinatorPub': sec.identity.publicKeyB64,
+          'coordinatorNonce': b64(nonceC!),
+          'enc': enc,
+          'epoch': sec.epoch,
+          'confirm': b64(confirm!),
+        },
       },
       to: id,
       ts: _ms,
     );
+    if (sec != null && enc) {
+      conn.useCodec(MeshCrypto.codecFor(isCoordinator: true, keys: keys!, stats: _stats));
+    }
     _emit(NodeJoined(id, caps));
+    _sendMembers();
     _schedule();
+  }
+
+  void _sendMembers() {
+    final sec = _sec;
+    if (sec == null || _stopped) return;
+    final members = [
+      for (final n in _registry.alive)
+        if (!n.isLocal && n.pub != null && _conns.containsKey(n.id))
+          {
+            'id': n.id,
+            'host': n.host,
+            if (n.listenPort != null) 'port': n.listenPort,
+            'pub': n.pub,
+          }
+    ];
+    final payload = {
+      'epoch': sec.epoch,
+      'meshId': meshId,
+      'coordinatorId': nodeId,
+      'members': members,
+      if (config.encryption) 'code': sec.code,
+    };
+    for (final n in _registry.alive) {
+      if (n.isLocal) continue;
+      _conns[n.id]?.sendMessage(MessageType.members, payload, to: n.id, ts: _ms);
+    }
   }
 
   int get _ms => _now().millisecondsSinceEpoch;
@@ -319,7 +762,9 @@ class MeshCoordinator {
     final conn = _conns.remove(node.id);
     node.status = NodeStatus.left;
     _emit(NodeLeft(node.id));
+    _stopStreamsOf(node.id, 'node_left', notify: false);
     _requeueAll(node, 'left');
+    _sendMembers();
     conn?.close(1000);
     _schedule();
   }
@@ -327,13 +772,20 @@ class MeshCoordinator {
   void _markDead(NodeRecord node, String reason) {
     node.status = NodeStatus.dead;
     _emit(NodeDead(node.id, reason));
+    metrics.failovers.add(
+        FailoverRecord(node.id, node.lastSeen.millisecondsSinceEpoch, _ms));
+    _stopStreamsOf(node.id, 'node_dead', notify: false);
     _requeueAll(node, 'dead');
+    _sendMembers();
     _schedule();
   }
 
   void _onConsent(NodeRecord node, Consent consent) {
     node.consent = consent;
     _emit(NodeUpdated(node.id));
+    for (final st in _streams.values.where((s) => s.sensorNodeId == node.id).toList()) {
+      if (!consent.allows(st.sensor)) _stopStream(st.streamId, 'consent');
+    }
     for (final cid in node.inflight.toList()) {
       final chunk = _chunks[cid];
       if (chunk != null && !chunk.requires.every(consent.allows)) {
@@ -356,6 +808,7 @@ class MeshCoordinator {
   void _monitorTick() {
     final now = _now();
     for (final n in _registry.alive) {
+      if (n.isLocal) continue;
       if (now.difference(n.lastSeen) > config.deadAfter) {
         _conns.remove(n.id)?.close(1001);
         _markDead(n, 'heartbeat');
@@ -377,6 +830,10 @@ class MeshCoordinator {
   // ---- chunk flow ----
 
   void _cancelOn(NodeRecord node, String chunkId) {
+    if (node.isLocal) {
+      _localTokens.remove(chunkId);
+      return;
+    }
     _conns[node.id]
         ?.sendMessage(MessageType.cancel, {'chunkId': chunkId}, to: node.id, ts: _ms);
   }
@@ -396,6 +853,18 @@ class MeshCoordinator {
     from.inflight.remove(chunk.id);
     _holder.remove(chunk.id);
     _assignedAt.remove(chunk.id);
+    if (reason == 'dead') {
+      for (final f in metrics.failovers.reversed) {
+        if (f.nodeId == from.id) {
+          f.requeued.add(chunk.id);
+          break;
+        }
+      }
+    }
+    if (chunk.isLive) {
+      _requeueLive(chunk, from, reason);
+      return;
+    }
     final job = _chunkJob[chunk.id];
     if (job == null || job.agg.has(chunk.id)) return;
     chunk.attempts++;
@@ -406,7 +875,7 @@ class MeshCoordinator {
 
   void _schedule() {
     if (_pending.isEmpty || _stopped) return;
-    final plan = _scheduler.plan(_pending, _registry.alive.where((n) => _conns.containsKey(n.id)));
+    final plan = _scheduler.plan(_pending, _registry.alive.where((n) => n.isLocal || _conns.containsKey(n.id)));
     if (plan.isEmpty) return;
     final assigned = {for (final a in plan) a.chunk.id};
     _pending.removeWhere((c) => assigned.contains(c.id));
@@ -416,6 +885,11 @@ class MeshCoordinator {
       n.inflight.add(c.id);
       _holder[c.id] = n.id;
       _assignedAt[c.id] = now;
+      if (n.isLocal) {
+        _dispatchLocal(c, n);
+        _emit(ChunkAssigned(c.id, n.id));
+        continue;
+      }
       _conns[n.id]?.sendMessage(
         MessageType.assign,
         {
@@ -434,11 +908,50 @@ class MeshCoordinator {
     }
   }
 
+  void _dispatchLocal(Chunk c, NodeRecord n) {
+    final token = ++_localSeq;
+    _localTokens[c.id] = token;
+    unawaited(() async {
+      final sw = Stopwatch()..start();
+      Map<String, dynamic> out;
+      Uint8List? bytes;
+      try {
+        final h = _localHandlers[c.kind];
+        if (h == null) throw StateError('no local handler for ${c.kind}');
+        final res = await h(TaskInput(
+            chunkId: c.id,
+            jobId: c.jobId,
+            index: c.index,
+            kind: c.kind,
+            params: c.params,
+            data: c.data));
+        out = {'chunkId': c.id, 'output': res.output, 'computeMs': sw.elapsedMilliseconds};
+        bytes = res.data;
+      } catch (e) {
+        out = {'chunkId': c.id, 'error': '$e'};
+      }
+      if (_localTokens[c.id] != token || _stopped) return;
+      _localTokens.remove(c.id);
+      _onResult(
+          n,
+          Envelope(
+              type: MessageType.result,
+              from: nodeId,
+              ts: _ms,
+              payload: out,
+              binary: bytes));
+    }());
+  }
+
   void _onResult(NodeRecord node, Envelope env) {
     final p = env.payload;
     final cid = p['chunkId'];
     final chunk = cid is String ? _chunks[cid] : null;
     final job = chunk == null ? null : _chunkJob[chunk.id];
+    if (chunk != null && chunk.isLive) {
+      _onLiveResult(node, chunk, p, env);
+      return;
+    }
     if (chunk == null || job == null) {
       lateResults++;
       return;
@@ -475,6 +988,8 @@ class MeshCoordinator {
     }
     _pending.removeWhere((c) => c.id == chunk.id);
     node.completed++;
+    metrics.recordChunk(chunk.id, node.id, assignedAt.millisecondsSinceEpoch,
+        now.millisecondsSinceEpoch, result.computeMs, false);
     _emit(ChunkCompleted(chunk.id, node.id, now.difference(assignedAt).inMilliseconds));
     if (!_results.isClosed) _results.add(result);
     _emit(JobProgress(job.agg.jobId, job.agg.completed, job.agg.total));

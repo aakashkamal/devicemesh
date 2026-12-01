@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mesh_core/mesh_core.dart';
+import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
 
 import 'package:devicemesh/screens/join_screen.dart';
 import 'package:devicemesh/services/coordinator_controller.dart';

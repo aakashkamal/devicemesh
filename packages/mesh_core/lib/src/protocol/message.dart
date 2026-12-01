@@ -14,6 +14,10 @@ enum MessageType {
   cancel,
   consentChanged,
   leave,
+  sensorStart,
+  sensorStop,
+  sensorData,
+  members,
 }
 
 /// One framed protocol message.

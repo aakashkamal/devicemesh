@@ -15,6 +15,9 @@ class Chunk {
     this.data,
     this.requires = const {'compute'},
     this.attempts = 0,
+    this.streamId,
+    this.sensorTs,
+    this.receivedAtMs,
   });
 
   /// Unique chunk id.
@@ -37,6 +40,18 @@ class Chunk {
 
   /// Consent requirements, e.g. {'compute'} or {'compute','camera'}.
   final Set<String> requires;
+
+  /// Live-stream id, or null for batch chunks.
+  final String? streamId;
+
+  /// Sensor timestamp (ms) for live chunks.
+  final int? sensorTs;
+
+  /// Coordinator receive time (ms) for live chunks.
+  final int? receivedAtMs;
+
+  /// True for live-stream chunks.
+  bool get isLive => streamId != null;
 
   /// Number of times this chunk has been requeued.
   int attempts;
@@ -80,7 +95,8 @@ class Scheduler {
   /// Whether [n] may take [c] right now.
   bool isEligible(NodeRecord n, Chunk c, {int extraInflight = 0}) {
     if (n.status != NodeStatus.alive) return false;
-    if (n.inflight.length + extraInflight >= config.maxInflightPerNode) {
+    if (n.inflight.length + extraInflight >=
+        (n.maxInflight ?? config.maxInflightPerNode)) {
       return false;
     }
     if (!c.requires.every(n.consent.allows)) return false;

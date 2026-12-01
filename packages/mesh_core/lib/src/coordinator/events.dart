@@ -113,3 +113,45 @@ class JobCompleted extends MeshEvent {
   /// Final report.
   final JobReport report;
 }
+
+/// A live sensor stream started.
+class StreamStarted extends MeshEvent {
+  /// Creates the event.
+  const StreamStarted(this.streamId, this.nodeId, this.sensor);
+
+  /// Stream id.
+  final String streamId;
+
+  /// Sensor node.
+  final String nodeId;
+
+  /// 'camera' or 'mic'.
+  final String sensor;
+}
+
+/// A live sensor stream stopped.
+class StreamStopped extends MeshEvent {
+  /// Creates the event.
+  const StreamStopped(this.streamId, this.nodeId, this.reason);
+
+  /// Stream id.
+  final String streamId;
+
+  /// Sensor node.
+  final String nodeId;
+
+  /// 'stopped', 'consent', 'node_dead', 'node_left', 'coordinator_stopped'.
+  final String reason;
+}
+
+/// A join attempt was refused.
+class PairingRejected extends MeshEvent {
+  /// Creates the event.
+  const PairingRejected(this.nodeId, this.reason);
+
+  /// Claimed node id.
+  final String nodeId;
+
+  /// Reason, e.g. 'unpaired'.
+  final String reason;
+}

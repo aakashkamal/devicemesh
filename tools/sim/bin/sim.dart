@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:devicemesh_sim/cli_args.dart';
+import 'package:devicemesh_sim/extra_scenarios.dart';
 import 'package:devicemesh_sim/scenario.dart';
 
 Future<void> main(List<String> argv) async {
@@ -16,10 +17,17 @@ Future<void> main(List<String> argv) async {
     exit(64);
   }
 
+  final secure = a.str('secure', 'on') != 'off';
+  if (a.flag('crypto-compare', false)) {
+    exit(await runCryptoCompare(nodes, chunks) ? 0 : 1);
+  }
+  if (a.flag('failover', false)) exit(await runFailover() ? 0 : 1);
+  if (a.flag('stream', false)) exit(await runStream() ? 0 : 1);
+
   if (a.flag('scale', false)) {
     final times = <int, ScenarioResult>{};
     for (final n in [1, 2, 3]) {
-      times[n] = await runScenario(nodes: n, chunks: chunks, quiet: true);
+      times[n] = await runScenario(nodes: n, chunks: chunks, quiet: true, secure: secure);
     }
     final base = times[1]!.report.wallTimeMs;
     stdout.writeln('nodes  wall(ms)  chunks/s  speed-up  lost');
@@ -39,6 +47,7 @@ Future<void> main(List<String> argv) async {
     killAt: nodes >= 2 ? killAt : 0,
     mode: mode,
     csvPath: csv.isEmpty ? null : csv,
+    secure: secure,
   );
   exit(res.report.lost == 0 && res.report.completed == chunks ? 0 : 1);
 }

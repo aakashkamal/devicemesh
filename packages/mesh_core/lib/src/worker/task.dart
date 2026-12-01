@@ -42,3 +42,6 @@ class TaskOutput {
   /// Optional output bytes.
   final Uint8List? data;
 }
+
+/// Handler for one task kind.
+typedef TaskHandler = Future<TaskOutput> Function(TaskInput input);

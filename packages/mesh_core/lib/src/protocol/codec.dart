@@ -16,6 +16,29 @@ abstract class FrameCodec {
   Envelope decode(Object frame);
 }
 
+/// A codec whose transform is asynchronous (e.g. AES-GCM). The sync methods
+/// of [FrameCodec] are unsupported; `PeerConnection` uses the async ones and
+/// preserves message order.
+abstract class AsyncFrameCodec implements FrameCodec {
+  /// Async encode.
+  Future<Object> encodeAsync(Envelope e);
+
+  /// Async decode; throws [FormatException] (or [AuthFailure]).
+  Future<Envelope> decodeAsync(Object frame);
+
+  @override
+  Object encode(Envelope e) => throw UnsupportedError('use encodeAsync');
+
+  @override
+  Envelope decode(Object frame) => throw UnsupportedError('use decodeAsync');
+}
+
+/// A frame failed authentication (tampered, wrong key or wrong direction).
+class AuthFailure extends FormatException {
+  /// Creates the failure.
+  const AuthFailure([super.message = 'authentication failed']);
+}
+
 /// Unencrypted codec.
 ///
 /// Text frame: JSON envelope. Binary frame (when `binary != null`):

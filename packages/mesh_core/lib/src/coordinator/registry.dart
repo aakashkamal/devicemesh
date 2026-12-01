@@ -41,6 +41,21 @@ class NodeRecord {
   /// When the node (last) joined.
   DateTime joinedAt;
 
+  /// True for the coordinator's own in-process worker.
+  bool isLocal = false;
+
+  /// Per-node override of the max concurrent chunks (null = config value).
+  int? maxInflight;
+
+  /// Remote host as seen by the coordinator (for failover).
+  String? host;
+
+  /// Standby listener port reported by the node (for failover).
+  int? listenPort;
+
+  /// Pinned public key (base64) when paired securely.
+  String? pub;
+
   bool _hasRtt = false;
 
   /// Folds a new RTT sample into [rttMs].

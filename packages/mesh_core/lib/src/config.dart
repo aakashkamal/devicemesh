@@ -12,6 +12,8 @@ class MeshConfig {
     this.maxInflightPerNode = 2,
     this.reconnectBackoffMin = const Duration(milliseconds: 100),
     this.reconnectBackoffMax = const Duration(seconds: 5),
+    this.encryption = true,
+    this.enableFailover = false,
   });
 
   /// How often the coordinator pings every node.
@@ -34,6 +36,16 @@ class MeshConfig {
 
   /// Upper bound of the reconnect delay.
   final Duration reconnectBackoffMax;
+
+  /// Encrypt frames with AES-GCM after pairing (default true). When false the
+  /// pairing proof is still enforced but frames are plaintext; intended ONLY
+  /// for measuring crypto overhead. The coordinator's value decides.
+  final bool encryption;
+
+  /// Enables coordinator failover (workers keep a standby listener and
+  /// promote the lowest-id member when the coordinator dies). Needs secure
+  /// pairing. Default false.
+  final bool enableFailover;
 
   /// Silence after which a node is declared dead.
   Duration get deadAfter => heartbeatInterval * missedBeatsForDead;

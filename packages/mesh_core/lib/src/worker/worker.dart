@@ -7,16 +7,78 @@ import '../config.dart';
 import '../model/capabilities.dart';
 import '../protocol/codec.dart';
 import '../protocol/message.dart';
+import '../coordinator/coordinator.dart';
+import '../security/crypto.dart';
+import '../security/identity.dart';
 import '../transport/peer_connection.dart';
 import 'task.dart';
 
 /// Kinds of [WorkerEvent].
-enum WorkerEventType { connected, disconnected, taskStarted, taskDone, rejected }
+enum WorkerEventType {
+  connected,
+  disconnected,
+  taskStarted,
+  taskDone,
+  rejected,
+  failoverStarted,
+  promotedToCoordinator,
+}
+
+/// One frame produced by a [SensorSource].
+class SensorFrame {
+  /// Creates a frame; [ts] defaults to the send time.
+  const SensorFrame(this.data, {this.params = const {}, this.ts});
+
+  /// Raw bytes (e.g. a JPEG or PCM chunk).
+  final Uint8List data;
+
+  /// Small JSON-able metadata.
+  final Map<String, dynamic> params;
+
+  /// Capture time (ms since epoch).
+  final int? ts;
+}
+
+/// A camera/mic implementation supplied by the app.
+abstract class SensorSource {
+  /// Starts capturing; frames flow until the subscription is cancelled.
+  Stream<SensorFrame> start(Map<String, dynamic> params);
+
+  /// Releases the hardware.
+  Future<void> stop();
+}
+
+/// A mesh member as announced by the coordinator (for failover).
+class MemberInfo {
+  /// Creates the info.
+  const MemberInfo(this.id, this.host, this.port, this.pub);
+
+  /// Node id.
+  final String id;
+
+  /// Host as seen by the coordinator.
+  final String? host;
+
+  /// Standby listener port.
+  final int? port;
+
+  /// Public key (base64).
+  final String pub;
+}
 
 /// Something that happened on the worker (for the worker UI).
 class WorkerEvent {
   /// Creates an event.
-  const WorkerEvent(this.type, {this.chunkId, this.detail});
+  const WorkerEvent(this.type, {this.chunkId, this.detail}) : coordinator = null;
+
+  /// This worker became the coordinator after the old one died.
+  const WorkerEvent.promotedToCoordinator(MeshCoordinator this.coordinator)
+      : type = WorkerEventType.promotedToCoordinator,
+        chunkId = null,
+        detail = null;
+
+  /// The new coordinator for [WorkerEventType.promotedToCoordinator].
+  final MeshCoordinator? coordinator;
 
   /// Kind.
   final WorkerEventType type;
@@ -28,9 +90,6 @@ class WorkerEvent {
   final String? detail;
 }
 
-/// Handler for one task kind.
-typedef TaskHandler = Future<TaskOutput> Function(TaskInput input);
-
 /// A node that connects to a coordinator and executes assigned chunks.
 class MeshWorker {
   /// Creates a worker.
@@ -41,7 +100,9 @@ class MeshWorker {
     Consent consent = const Consent(),
     FrameCodec Function()? codecFactory,
     MeshLogger? logger,
-  })  : _consent = consent,
+    NodeIdentity? identity,
+  })  : _identity = identity,
+        _consent = consent,
         _codecFactory = codecFactory ?? (() => const PlainCodec()),
         _log = logger;
 
@@ -60,6 +121,19 @@ class MeshWorker {
   final _handlers = <String, TaskHandler>{};
   final _running = <String, int>{};
 
+  final _stats = SecurityStats();
+  final _sources = <String, SensorSource>{};
+  final _active = <String, _ActiveSensor>{};
+  NodeIdentity? _identity;
+  PairingInvite? _invite;
+  String? _code, _expectedPub, _meshId, _coordinatorId;
+  List<MemberInfo>? _members;
+  int _epoch = 0;
+  DateTime _lastHeard = DateTime.now();
+  Timer? _failTimer;
+  HttpServer? _standby;
+  Completer<bool>? _pairResult;
+  bool _failingOver = false, _promoted = false;
   Consent _consent;
   Uri? _uri;
   String? _token;
@@ -78,6 +152,26 @@ class MeshWorker {
   /// True while a connection is open.
   bool get isConnected => _conn?.isOpen ?? false;
 
+  /// Security counters (bad frames, replays, crypto time).
+  SecurityStats get securityStats => _stats;
+
+  /// Last member list announced by the coordinator.
+  List<MemberInfo> get members => List.unmodifiable(_members ?? const []);
+
+  /// Static identity (generated on first secure connect); persist it with
+  /// `NodeIdentity.toJson` so the coordinator's pin survives restarts.
+  NodeIdentity? get identity => _identity;
+
+  /// Current invite (code and coordinator key follow failover/rotation).
+  PairingInvite? get invite => _invite;
+
+  /// Test hook: the live connection.
+  PeerConnection? get debugConnection => _conn;
+
+  /// Registers a camera/mic implementation for SENSOR_START requests.
+  void registerSensor(String sensor, SensorSource source) =>
+      _sources[sensor] = source;
+
   /// Registers the executor for [kind].
   void registerHandler(String kind, TaskHandler handler) =>
       _handlers[kind] = handler;
@@ -87,30 +181,134 @@ class MeshWorker {
   }
 
   /// Connects to [coordinator] and sends HELLO. Throws if the first attempt
-  /// fails; later drops are retried automatically.
-  Future<void> connect(Uri coordinator, {String? token}) async {
+  /// fails; later drops are retried automatically. With an [invite] the
+  /// secure pairing handshake is used (otherwise the legacy open one).
+  Future<void> connect(Uri coordinator, {String? token, PairingInvite? invite}) async {
     _uri = coordinator;
     _token = token;
+    _invite = invite;
     _stopped = false;
     _hung = false;
+    _failingOver = false;
+    if (invite != null) {
+      _code = invite.code;
+      _expectedPub = invite.coordinatorPub;
+      _meshId = invite.meshId;
+      _identity ??= await NodeIdentity.generate();
+      if (config.enableFailover && _standby == null) {
+        try {
+          _standby = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+        } catch (e) {
+          _log?.call('standby bind failed: $e');
+        }
+      }
+    }
     await _open();
     _capsTimer?.cancel();
     _capsTimer = Timer.periodic(config.capsInterval, (_) => _sendCaps());
+    _failTimer?.cancel();
+    if (config.enableFailover && invite != null) {
+      final ms = (config.heartbeatInterval.inMilliseconds ~/ 2).clamp(20, 500);
+      _failTimer = Timer.periodic(Duration(milliseconds: ms), (_) => _failoverTick());
+    }
   }
 
-  Future<void> _open() async {
-    final ws = await WebSocket.connect(_uri.toString())
-        .timeout(const Duration(seconds: 5));
-    final conn = PeerConnection(ws, _codecFactory(), selfId: nodeId, logger: _log);
+  /// Connects using only an [invite] (e.g. parsed from a QR code).
+  Future<void> connectInvite(PairingInvite invite) =>
+      connect(invite.wsUri, invite: invite);
+
+  Future<void> _open({Duration connectTimeout = const Duration(seconds: 5)}) async {
+    final ws = await WebSocket.connect(_uri.toString()).timeout(connectTimeout);
+    final conn = PeerConnection(ws, _codecFactory(),
+        selfId: nodeId, logger: _log, stats: _stats);
     _conn = conn;
+    _lastHeard = DateTime.now();
+    final pair = _pairResult = Completer<bool>();
+    final secure = _invite != null;
+    final hs = secure ? _Hs(_code!, _expectedPub!, randomBytes(16)) : null;
+    conn.inHook = (env) => _inHook(conn, env, hs);
     conn.messages.listen((e) => _onMessage(conn, e));
-    conn.done.then((_) => _onDisconnected(conn));
+    conn.done.then((_) {
+      if (!pair.isCompleted) pair.complete(false);
+      _onDisconnected(conn);
+    });
     final caps = await capsProvider();
-    conn.sendMessage(MessageType.hello, {
+    final payload = <String, dynamic>{
       'caps': caps.toJson(),
       'consent': _consent.toJson(),
       if (_token != null) 'token': _token,
-    });
+    };
+    if (hs != null) {
+      final id = _identity!;
+      final proof = await MeshCrypto.proof(
+          code: hs.code,
+          workerPub: id.publicKey,
+          coordinatorPub: unb64(hs.coordPub),
+          nodeId: nodeId,
+          nonce: hs.nonce);
+      payload
+        ..['nodeId'] = nodeId
+        ..['workerPub'] = id.publicKeyB64
+        ..['nonce'] = b64(hs.nonce)
+        ..['proof'] = b64(proof)
+        ..['enc'] = config.encryption
+        ..['v'] = 1;
+      final sp = _standby?.port;
+      if (sp != null) payload['listenPort'] = sp;
+    }
+    conn.sendMessage(MessageType.hello, payload);
+  }
+
+  Future<bool> _inHook(PeerConnection conn, Envelope env, _Hs? hs) async {
+    if (conn != _conn) return true;
+    _lastHeard = DateTime.now();
+    if (hs == null || hs.done) return true;
+    if (env.type == MessageType.reject) return true;
+    if (env.type != MessageType.pairOk) return false;
+    try {
+      final p = env.payload;
+      if (p['coordinatorPub'] != hs.coordPub) return _secFail(conn, 'coordinator_mismatch');
+      final nonceC = unb64(p['coordinatorNonce'] as String);
+      final enc = p['enc'] == true;
+      final expect = await MeshCrypto.confirm(
+          code: hs.code,
+          workerPub: _identity!.publicKey,
+          coordinatorPub: unb64(hs.coordPub),
+          nonceW: hs.nonce,
+          nonceC: nonceC,
+          enc: enc);
+      if (!MeshCrypto.constantTimeEquals(expect, unb64(p['confirm'] as String))) {
+        return _secFail(conn, 'coordinator_unauthenticated');
+      }
+      if (enc) {
+        final keys = await MeshCrypto.sessionKeys(
+            own: _identity!.keyPair,
+            remotePub: unb64(hs.coordPub),
+            code: hs.code,
+            nonceW: hs.nonce,
+            nonceC: nonceC);
+        conn.useCodec(MeshCrypto.codecFor(isCoordinator: false, keys: keys, stats: _stats));
+      }
+      hs.done = true;
+      return true;
+    } catch (_) {
+      return _secFail(conn, 'coordinator_unauthenticated');
+    }
+  }
+
+  bool _secFail(PeerConnection conn, String reason) {
+    _onRefused(conn, reason);
+    return false;
+  }
+
+  void _onRefused(PeerConnection conn, String reason) {
+    final pr = _pairResult;
+    if (pr != null && !pr.isCompleted) pr.complete(false);
+    if (!_failingOver) {
+      _halt();
+      _emit(WorkerEvent(WorkerEventType.rejected, detail: reason));
+    }
+    conn.close(1000);
   }
 
   Future<void> _sendCaps() async {
@@ -129,6 +327,9 @@ class MeshWorker {
     _consent = c;
     if (!_hung) {
       _conn?.sendMessage(MessageType.consentChanged, {'consent': c.toJson()});
+    }
+    for (final a in _active.values.toList()) {
+      if (!c.allows(a.sensor)) unawaited(_stopSensor(a.streamId, 'consent'));
     }
   }
 
@@ -159,6 +360,13 @@ class MeshWorker {
   void _halt() {
     _stopped = true;
     _capsTimer?.cancel();
+    _failTimer?.cancel();
+    for (final id in _active.keys.toList()) {
+      unawaited(_stopSensor(id, 'halt', notify: false));
+    }
+    final sb = _standby;
+    _standby = null;
+    sb?.close(force: true);
     _backoffTimer?.cancel();
     final w = _backoffWait;
     if (w != null && !w.isCompleted) w.complete();
@@ -170,13 +378,21 @@ class MeshWorker {
       case MessageType.heartbeat:
         conn.sendMessage(MessageType.heartbeatAck, {'ts': env.payload['ts']});
       case MessageType.pairOk:
+        _coordinatorId = env.payload['coordinatorId'] as String?;
+        _meshId = env.payload['meshId'] as String? ?? _meshId;
+        _epoch = (env.payload['epoch'] as num?)?.toInt() ?? _epoch;
+        final pr = _pairResult;
+        if (pr != null && !pr.isCompleted) pr.complete(true);
         _emit(const WorkerEvent(WorkerEventType.connected));
       case MessageType.reject:
-        _stopped = true;
-        _halt();
-        _emit(WorkerEvent(WorkerEventType.rejected,
-            detail: env.payload['reason']?.toString()));
-        conn.close(1000);
+        _onRefused(conn, env.payload['reason']?.toString() ?? 'rejected');
+      case MessageType.members:
+        _onMembers(env);
+      case MessageType.sensorStart:
+        _onSensorStart(conn, env);
+      case MessageType.sensorStop:
+        final sid = env.payload['streamId'];
+        if (sid is String) unawaited(_stopSensor(sid, 'stopped', notify: false));
       case MessageType.assign:
         _execute(conn, env);
       case MessageType.cancel:
@@ -226,9 +442,169 @@ class MeshWorker {
     if (conn != _conn) return;
     _conn = null;
     _running.clear();
+    for (final id in _active.keys.toList()) {
+      unawaited(_stopSensor(id, 'disconnected', notify: false));
+    }
     _emit(const WorkerEvent(WorkerEventType.disconnected));
-    if (_stopped || _hung) return;
+    if (_stopped || _hung || _failingOver) return;
     unawaited(_reconnectLoop());
+  }
+
+  // ---- sensors ----
+
+  void _onSensorStart(PeerConnection conn, Envelope env) {
+    final sid = env.payload['streamId'];
+    final sensor = env.payload['sensor'];
+    if (sid is! String || sensor is! String) return;
+    final src = _sources[sensor];
+    if (!_consent.allows(sensor) || src == null) {
+      conn.sendMessage(MessageType.sensorStop, {
+        'streamId': sid,
+        'reason': src == null && _consent.allows(sensor) ? 'unsupported' : 'consent',
+      });
+      return;
+    }
+    unawaited(_stopSensor(sid, 'restart', notify: false));
+    final a = _ActiveSensor(sid, sensor, src);
+    _active[sid] = a;
+    final params = (env.payload['params'] as Map?)?.cast<String, dynamic>() ?? const {};
+    a.sub = src.start(params).listen((f) {
+      if (_hung || conn != _conn || !_active.containsKey(sid)) return;
+      conn.sendMessage(
+          MessageType.sensorData,
+          {
+            'streamId': sid,
+            'seq': ++a.seq,
+            'ts': f.ts ?? DateTime.now().millisecondsSinceEpoch,
+            'params': f.params,
+          },
+          binary: f.data);
+    }, onError: (Object e) {
+      _log?.call('sensor error: $e');
+      unawaited(_stopSensor(sid, 'error'));
+    }, onDone: () => unawaited(_stopSensor(sid, 'ended')));
+  }
+
+  Future<void> _stopSensor(String sid, String reason, {bool notify = true}) async {
+    final a = _active.remove(sid);
+    if (a == null) return;
+    if (notify) {
+      _conn?.sendMessage(MessageType.sensorStop, {'streamId': sid, 'reason': reason});
+    }
+    await a.sub?.cancel();
+    try {
+      await a.source.stop();
+    } catch (e) {
+      _log?.call('sensor stop failed: $e');
+    }
+  }
+
+  // ---- membership & failover ----
+
+  void _onMembers(Envelope env) {
+    final p = env.payload;
+    final list = p['members'];
+    if (list is! List) return;
+    _members = [
+      for (final m in list)
+        if (m is Map && m['id'] is String && m['pub'] is String)
+          MemberInfo(m['id'] as String, m['host'] as String?,
+              (m['port'] as num?)?.toInt(), m['pub'] as String)
+    ];
+    _epoch = (p['epoch'] as num?)?.toInt() ?? _epoch;
+    final code = p['code'];
+    if (code is String && _invite != null) {
+      _code = code;
+      _invite = _invite!.copyWith(code: code);
+    }
+  }
+
+  void _failoverTick() {
+    if (_stopped || _hung || _failingOver || _promoted || _members == null) return;
+    if (DateTime.now().difference(_lastHeard) > config.deadAfter) {
+      unawaited(_failover());
+    }
+  }
+
+  Future<void> _failover() async {
+    _failingOver = true;
+    _emit(const WorkerEvent(WorkerEventType.failoverStarted));
+    _log?.call('coordinator silent: starting failover');
+    final old = _conn;
+    old?.close(4001);
+    final oldId = _coordinatorId;
+    final cands = [
+      for (final m in _members!)
+        if (m.id != oldId && m.id != nodeId) m,
+      MemberInfo(nodeId, null, _standby?.port, _identity!.publicKeyB64),
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    for (final c in cands) {
+      if (_stopped) return;
+      if (c.id == nodeId) {
+        await _promote(cands);
+        return;
+      }
+      if (c.host == null || c.port == null) continue;
+      if (await _tryJoin(c)) {
+        _failingOver = false;
+        return;
+      }
+    }
+  }
+
+  Future<bool> _tryJoin(MemberInfo c) async {
+    _uri = Uri.parse('ws://${c.host}:${c.port}');
+    _expectedPub = c.pub;
+    final deadline = DateTime.now().add(config.deadAfter * 2);
+    var delay = config.reconnectBackoffMin;
+    while (!_stopped && DateTime.now().isBefore(deadline)) {
+      try {
+        await _open(connectTimeout: config.deadAfter);
+        final ok = await _pairResult!.future.timeout(config.deadAfter, onTimeout: () => false);
+        if (ok) {
+          _coordinatorId = c.id;
+          _invite = _invite?.copyWith(host: c.host, port: c.port, coordinatorPub: c.pub);
+          _lastHeard = DateTime.now();
+          return true;
+        }
+      } catch (e) {
+        _log?.call('failover join ${c.id}: $e');
+      }
+      final bad = _conn;
+      _conn = null;
+      await bad?.close();
+      await Future<void>.delayed(delay);
+      delay = Duration(
+          milliseconds: min(delay.inMilliseconds * 2, config.reconnectBackoffMax.inMilliseconds));
+    }
+    return false;
+  }
+
+  Future<void> _promote(List<MemberInfo> cands) async {
+    final sec = CoordinatorSecurity(
+      identity: _identity!,
+      code: _code!,
+      epoch: _epoch + 1,
+      pins: {
+        for (final m in _members!)
+          if (m.id != nodeId && m.id != _coordinatorId) m.id: PinRecord(m.pub, _code!),
+      },
+    );
+    final c = MeshCoordinator(nodeId, _meshId ?? 'mesh', config,
+        security: sec,
+        localWorker: LocalWorkerConfig(capsProvider: capsProvider, consent: _consent),
+        logger: _log);
+    _handlers.forEach(c.registerLocalHandler);
+    final server = _standby;
+    _standby = null;
+    _promoted = true;
+    _halt();
+    if (server != null) {
+      await c.startOnServer(server);
+    } else {
+      await c.start();
+    }
+    _emit(WorkerEvent.promotedToCoordinator(c));
   }
 
   Future<void> _reconnectLoop() async {
@@ -236,7 +612,7 @@ class MeshWorker {
     _reconnecting = true;
     var delay = config.reconnectBackoffMin;
     try {
-      while (!_stopped && !_hung && _conn == null) {
+      while (!_stopped && !_hung && !_failingOver && _conn == null) {
         final wait = _backoffWait = Completer<void>();
         _backoffTimer = Timer(delay, () {
           if (!wait.isCompleted) wait.complete();
@@ -256,4 +632,19 @@ class MeshWorker {
       _reconnecting = false;
     }
   }
+}
+
+class _Hs {
+  _Hs(this.code, this.coordPub, this.nonce);
+  final String code, coordPub;
+  final Uint8List nonce;
+  bool done = false;
+}
+
+class _ActiveSensor {
+  _ActiveSensor(this.streamId, this.sensor, this.source);
+  final String streamId, sensor;
+  final SensorSource source;
+  StreamSubscription<SensorFrame>? sub;
+  int seq = 0;
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:mesh_core/mesh_core.dart';
 
@@ -55,3 +56,51 @@ int aliveCount(MeshCoordinator c) =>
 
 List<ChunkInput> inputs(int n) =>
     [for (var i = 0; i < n; i++) ChunkInput(params: {'i': i})];
+
+MeshConfig cfg({bool encryption = true, bool failover = false}) => MeshConfig(
+      heartbeatInterval: fastConfig.heartbeatInterval,
+      missedBeatsForDead: fastConfig.missedBeatsForDead,
+      capsInterval: fastConfig.capsInterval,
+      chunkTimeout: fastConfig.chunkTimeout,
+      maxInflightPerNode: fastConfig.maxInflightPerNode,
+      reconnectBackoffMin: fastConfig.reconnectBackoffMin,
+      reconnectBackoffMax: fastConfig.reconnectBackoffMax,
+      encryption: encryption,
+      enableFailover: failover,
+    );
+
+/// A secure coordinator plus its invite for 127.0.0.1.
+Future<(MeshCoordinator, PairingInvite)> bootSecure(
+    {MeshConfig? config, LocalWorkerConfig? local}) async {
+  final c = MeshCoordinator('coord', 'mesh', config ?? cfg(),
+      secure: true, localWorker: local);
+  await c.start();
+  return (c, c.invite(host: '127.0.0.1', name: 'test'));
+}
+
+/// Fake camera producing [fps] frames per second.
+class FakeCamera implements SensorSource {
+  FakeCamera(this.fps);
+  final int fps;
+  bool stopped = false;
+  int produced = 0;
+  Timer? _t;
+  StreamController<SensorFrame>? _c;
+
+  @override
+  Stream<SensorFrame> start(Map<String, dynamic> params) {
+    stopped = false;
+    final c = _c = StreamController<SensorFrame>();
+    _t = Timer.periodic(Duration(microseconds: 1000000 ~/ fps), (_) {
+      if (!c.isClosed) c.add(SensorFrame(Uint8List(64), params: {'n': produced++}));
+    });
+    return c.stream;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopped = true;
+    _t?.cancel();
+    await _c?.close();
+  }
+}

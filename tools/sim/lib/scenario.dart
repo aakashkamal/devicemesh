@@ -27,14 +27,18 @@ Future<ScenarioResult> runScenario({
   String mode = 'crash',
   String? csvPath,
   bool quiet = false,
+  bool secure = true,
+  bool encryption = true,
 }) async {
   void say(String s) {
     if (!quiet) stdout.writeln(s);
   }
 
-  const config = MeshConfig(heartbeatInterval: Duration(milliseconds: 250));
-  final coord = MeshCoordinator('sim-coord', 'sim-mesh', config);
+  final config = MeshConfig(
+      heartbeatInterval: const Duration(milliseconds: 250), encryption: encryption);
+  final coord = MeshCoordinator('sim-coord', 'sim-mesh', config, secure: secure);
   final port = await coord.start();
+  final inviteUri = secure ? coord.invite(host: '127.0.0.1', name: 'sim').toUri().toString() : '';
   final procs = <String, Process>{};
   final nodeScript = Platform.script.resolve('node.dart').toFilePath();
   final t0 = DateTime.now();
@@ -92,6 +96,8 @@ Future<ScenarioResult> runScenario({
         '--coordinator', 'ws://127.0.0.1:$port',
         '--id', id,
         '--speed', '1.0',
+        if (secure) ...['--invite', inviteUri],
+        '--encryption', '$encryption',
         '--battery', '80',
         '--charging', 'false',
       ]);
@@ -121,6 +127,8 @@ Future<ScenarioResult> runScenario({
     say('  wall ${report.wallTimeMs}ms  throughput '
         '${report.throughputPerSec.toStringAsFixed(1)} chunks/s  '
         'p50 ${report.p50Ms}ms  p95 ${report.p95Ms}ms');
+    say('  security: ${secure ? (encryption ? 'paired+AES-GCM' : 'paired, plaintext') : 'off'}'
+        '${secure ? '  encrypt ${coord.securityStats.encryptUs}us/${coord.securityStats.encryptBytes}B  decrypt ${coord.securityStats.decryptUs}us/${coord.securityStats.decryptBytes}B' : ''}');
     say('  per-node: ${(report.perNodeCounts.entries.toList()..sort((a, b) => a.key.compareTo(b.key))).map((e) => '${e.key}=${e.value}').join('  ')}');
     if (killTime != null) {
       say('  detection (kill -> NodeDead): ${detection ?? 'n/a'} ms');

@@ -15,3 +15,7 @@ export 'src/coordinator/registry.dart';
 export 'src/coordinator/scheduler.dart';
 export 'src/worker/task.dart';
 export 'src/worker/worker.dart';
+export 'src/coordinator/live_stream.dart';
+export 'src/coordinator/metrics.dart';
+export 'src/security/crypto.dart';
+export 'src/security/identity.dart';

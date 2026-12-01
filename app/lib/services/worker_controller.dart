@@ -228,6 +228,8 @@ class WorkerController extends Notifier<WorkerState> {
         }
       case WorkerEventType.rejected:
         state = state.copyWith(status: WorkerStatus.rejected);
+      case WorkerEventType.failoverStarted || WorkerEventType.promotedToCoordinator:
+        break;
     }
   }
 
