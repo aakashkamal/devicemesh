@@ -944,6 +944,7 @@ class MeshCoordinator {
         out = {'chunkId': c.id, 'output': res.output, 'computeMs': sw.elapsedMilliseconds};
         bytes = res.data;
       } catch (e) {
+        _log?.call('local handler ${c.kind} failed: $e');
         out = {'chunkId': c.id, 'error': '$e'};
       }
       if (_localTokens[c.id] != token || _stopped) return;

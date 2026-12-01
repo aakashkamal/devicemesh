@@ -77,12 +77,12 @@ class CoordinatorHome extends ConsumerWidget {
             child: Stack(children: [
               Positioned.fill(
                 child: TopologyView(
-                  nodes: s.nodes,
+                  nodes: s.workers,
                   coordinatorLabel: 'You',
                   onTapNode: (n) => showNodeSheet(context, n),
                 ),
               ),
-              if (s.nodes.isEmpty)
+              if (s.workers.isEmpty)
                 Positioned(
                   left: 20,
                   right: 20,

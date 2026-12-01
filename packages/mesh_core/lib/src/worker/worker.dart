@@ -429,6 +429,7 @@ class MeshWorker {
       };
       bytes = res.data;
     } catch (e) {
+      _log?.call('handler failed: $e');
       out = {'chunkId': chunkId, 'error': '$e'};
     }
     if (_running[chunkId] != token) return; // cancelled or connection lost

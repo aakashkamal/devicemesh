@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -41,13 +43,31 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     if (state.phase == CoordPhase.running || state.phase == CoordPhase.starting) {
       return;
     }
+    // Wait for the device profile (stable node id + real device name).
+    for (var i = 0; i < 40 && !ref.read(deviceProfileProvider).ready; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     final profile = ref.read(deviceProfileProvider);
-    final meshId = const Uuid().v4().substring(0, 8);
+    final prefs = await SharedPreferences.getInstance();
+    // Keep the mesh id, key, code and paired phones across app restarts so
+    // phones reconnect on their own instead of re-scanning.
+    final meshId = prefs.getString('meshId') ?? const Uuid().v4().substring(0, 8);
+    await prefs.setString('meshId', meshId);
+    CoordinatorSecurity? sec;
+    final rawSec = prefs.getString('coordSecurity');
+    if (rawSec != null) {
+      try {
+        sec = await CoordinatorSecurity.fromJson(
+            jsonDecode(rawSec) as Map<String, dynamic>);
+      } catch (_) {}
+    }
+    sec ??= await CoordinatorSecurity.create();
+    _secState = sec;
+    await _saveSecurity();
     state = CoordinatorState(
         phase: CoordPhase.starting, meshId: meshId, meshName: profile.name);
     try {
       final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
-      final prefs = await SharedPreferences.getInstance();
       final localOn = prefs.getBool('localCompute') ?? true;
       final ml = ref.read(mlServiceProvider);
       await ml.load();
@@ -56,6 +76,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
         meshId,
         const MeshConfig(),
         secure: true,
+        security: sec,
+        logger: kDebugMode ? (m) => debugPrint('DM_C $m') : null,
         localWorker: LocalWorkerConfig(
             capsProvider: ref.read(deviceProfileProvider.notifier).buildCaps,
             consent: Consent(compute: localOn)),
@@ -116,12 +138,14 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       final ip = await NetworkInfo().getWifiIP();
       if (ip != null && ip.isNotEmpty) return ip;
     } catch (_) {}
+    // Fallback (e.g. this phone IS the hotspot, where getWifiIP is null):
+    // prefer Wi-Fi / hotspot interfaces, never mobile data or VPN tunnels.
     try {
-      for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
-        for (final a in i.addresses) {
-          if (!a.isLoopback) return a.address;
-        }
-      }
+      return pickLanAddress([
+        for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4))
+          for (final a in i.addresses)
+            if (!a.isLoopback) (i.name, a.address)
+      ]);
     } catch (_) {}
     return null;
   }
@@ -145,14 +169,27 @@ class CoordinatorController extends Notifier<CoordinatorState> {
           .toUri()
           .toString();
     } catch (_) {}
+    if (kDebugMode && uri.isNotEmpty) debugPrint('DM_INVITE $uri');
     state = state.copyWith(
         inviteUri: uri,
         joinCode: c.joinCode,
         coordinatorPub: c.security?.identity.publicKeyB64 ?? '');
   }
 
+  CoordinatorSecurity? _secState;
+
+  Future<void> _saveSecurity() async {
+    final sec = _secState;
+    if (sec == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('coordSecurity', jsonEncode(await sec.toJson()));
+    } catch (_) {}
+  }
+
   void rotateCode() {
     _c?.rotateCode();
+    _saveSecurity();
     HapticFeedback.selectionClick();
     _syncInvite();
   }
@@ -187,6 +224,7 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     final now = MeshClock.nowMs;
     switch (e) {
       case NodeJoined():
+        _saveSecurity(); // persist the new pin
         final again = _names.containsKey(e.nodeId);
         _names[e.nodeId] = e.caps.deviceModel;
         _changed[e.nodeId] = now;
@@ -262,7 +300,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       for (final n in c.nodes)
         NodeView(
           id: n.id,
-          name: n.caps.deviceModel,
+          name: n.isLocal ? 'This phone' : n.caps.deviceModel,
+          isLocal: n.isLocal,
           caps: n.caps,
           consent: n.consent,
           status: switch (n.status) {
@@ -396,3 +435,20 @@ class CoordinatorController extends Notifier<CoordinatorState> {
 final coordinatorProvider =
     NotifierProvider<CoordinatorController, CoordinatorState>(
         CoordinatorController.new);
+
+/// Chooses the address other phones can reach from (interface, ip) pairs.
+String? pickLanAddress(List<(String, String)> cands) {
+  int rank((String, String) c) {
+    final n = c.$1.toLowerCase();
+    if (RegExp(r'^(rmnet|ccmni|pdp|tun|ppp|dummy|v4-)').hasMatch(n)) return 99;
+    if (n.startsWith('wlan') || n.startsWith('swlan') || n.startsWith('ap') ||
+        n.contains('softap')) {
+      return 0;
+    }
+    if (n.startsWith('eth') || n.startsWith('en')) return 1;
+    return 5;
+  }
+  final ok = [for (final c in cands) if (rank(c) < 99) c]
+    ..sort((a, b) => rank(a).compareTo(rank(b)));
+  return ok.isEmpty ? null : ok.first.$2;
+}

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -213,6 +214,35 @@ class WorkerController extends Notifier<WorkerState> {
 
   /// Returns null on success, else a human error.
   Future<String?> joinInvite(PairingInvite inv) async {
+    // One worker per phone: ignore re-entrant joins, replace any old worker
+    // (two workers with the same node id would keep displacing each other).
+    if (_joining) return null;
+    _joining = true;
+    try {
+      await _teardown();
+      return await _join(inv);
+    } finally {
+      _joining = false;
+    }
+  }
+
+  bool _joining = false;
+
+  Future<void> _teardown() async {
+    _capsTimer?.cancel();
+    _idleTimer?.cancel();
+    await _sub?.cancel();
+    _sub = null;
+    final old = _w;
+    _w = null;
+    if (old != null) {
+      try {
+        await old.leave();
+      } catch (_) {}
+    }
+  }
+
+  Future<String?> _join(PairingInvite inv) async {
     _last = inv;
     final profile = ref.read(deviceProfileProvider);
     final ctl = ref.read(deviceProfileProvider.notifier);
@@ -233,7 +263,9 @@ class WorkerController extends Notifier<WorkerState> {
     final ml = ref.read(mlServiceProvider);
     await ml.load();
     final w = MeshWorker(profile.nodeId, const MeshConfig(),
-        capsProvider: ctl.buildCaps, identity: id);
+        capsProvider: ctl.buildCaps,
+        identity: id,
+        logger: kDebugMode ? (m) => debugPrint('DM_W $m') : null);
     w.registerHandler('sim', (input) async {
       final score = ref.read(deviceProfileProvider).benchScore ?? 40;
       final ms = (40 * (40 / max(score, 1))).clamp(20, 160).round();
@@ -350,13 +382,7 @@ class WorkerController extends Notifier<WorkerState> {
   }
 
   Future<void> leave() async {
-    _capsTimer?.cancel();
-    _idleTimer?.cancel();
-    await _sub?.cancel();
-    try {
-      await _w?.leave();
-    } catch (_) {}
-    _w = null;
+    await _teardown();
     try {
       await WakelockPlus.disable();
     } catch (_) {}

@@ -3,7 +3,7 @@
 Both models are licensed under the Apache License 2.0.
 
 - EfficientDet-Lite0 (int8) object detector, from Google MediaPipe Models:
-  https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite
+  https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/object_detection/android/lite-model_efficientdet_lite0_detection_metadata_1.tflite (TF Lite Task Library model with built-in detection post-processing; labels from its embedded labelmap.txt)
   `coco_labels.txt` is the label map embedded in that model's metadata
   (90 COCO category slots; 10 unused slots are "???", leaving 80 labels).
 - YAMNet audio classifier (float32), from Google MediaPipe Models:

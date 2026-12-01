@@ -101,6 +101,16 @@ void main() {
         throwsA(anything));
   });
 
+  test('coordinator security survives a restart (serialised)', () async {
+    final a = await CoordinatorSecurity.create();
+    a.pins['n1'] = PinRecord('cHVi', a.code);
+    final b = await CoordinatorSecurity.fromJson(await a.toJson());
+    expect(b.identity.publicKeyB64, a.identity.publicKeyB64);
+    expect(b.code, a.code);
+    expect(b.pins['n1']!.pub, 'cHVi');
+    expect(() => CoordinatorSecurity.fromJson({}), throwsFormatException);
+  });
+
   test('wrong code is rejected as unpaired', () async {
     await boot();
     final w = mk('bad');

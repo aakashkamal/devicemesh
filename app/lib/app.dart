@@ -43,8 +43,18 @@ class _DeviceMeshAppState extends ConsumerState<DeviceMeshApp> {
     } catch (_) {}
   }
 
+  String? _lastLink;
+  DateTime _lastLinkAt = DateTime(0);
+
   Future<void> _onLink(Uri u) async {
     if (u.scheme != 'devicemesh') return;
+    // App Links can deliver the launch link twice (initial + stream).
+    final now = DateTime.now();
+    if (u.toString() == _lastLink && now.difference(_lastLinkAt).inSeconds < 10) {
+      return;
+    }
+    _lastLink = u.toString();
+    _lastLinkAt = now;
     if (u.host == 'coordinate') {
       ref.read(coordinatorProvider.notifier).start();
       ref.read(appRouteProvider.notifier).go(AppRoute.coordinator);

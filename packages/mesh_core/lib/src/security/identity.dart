@@ -258,4 +258,43 @@ class CoordinatorSecurity {
   /// Fresh identity and random code.
   static Future<CoordinatorSecurity> create() async => CoordinatorSecurity(
       identity: await NodeIdentity.generate(), code: JoinCode.generate());
+
+  /// Serialises identity (incl. private key), code, epoch and pins so a
+  /// restarted coordinator keeps its key and paired phones can reconnect
+  /// without re-scanning. Store it only in app-private storage.
+  Future<Map<String, dynamic>> toJson() async => {
+        'v': 1,
+        'identity': await identity.toJson(),
+        'code': code,
+        'epoch': epoch,
+        'pins': {
+          for (final e in pins.entries)
+            e.key: {'pub': e.value.pub, 'code': e.value.code}
+        },
+      };
+
+  /// Inverse of [toJson]; throws [FormatException] on bad input.
+  static Future<CoordinatorSecurity> fromJson(Map<String, dynamic> j) async {
+    final id = j['identity'];
+    final code = j['code'];
+    if (id is! Map || code is! String) {
+      throw const FormatException('bad coordinator security');
+    }
+    final pins = <String, PinRecord>{};
+    final raw = j['pins'];
+    if (raw is Map) {
+      for (final e in raw.entries) {
+        final v = e.value;
+        if (v is Map && v['pub'] is String && v['code'] is String) {
+          pins['${e.key}'] = PinRecord(v['pub'] as String, v['code'] as String);
+        }
+      }
+    }
+    return CoordinatorSecurity(
+      identity: await NodeIdentity.fromJson(Map<String, dynamic>.from(id)),
+      code: code,
+      epoch: (j['epoch'] as num?)?.toInt() ?? 0,
+      pins: pins,
+    );
+  }
 }

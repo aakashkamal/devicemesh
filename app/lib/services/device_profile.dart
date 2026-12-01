@@ -79,7 +79,7 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
         ready: state.ready);
     double s;
     try {
-      s = await Isolate.run(() => runCpuBenchmark());
+      s = await Isolate.run(runCpuBenchmark);
     } catch (_) {
       s = 1;
     }

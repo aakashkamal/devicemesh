@@ -18,7 +18,11 @@ class NodeView {
     this.score = 0,
     this.changedAtMs = -100000,
     this.rejoined = false,
+    this.isLocal = false,
   });
+
+  /// The coordinator's own compute (drawn as the centre orb, not the ring).
+  final bool isLocal;
 
   final String id;
   final String name;
@@ -50,6 +54,7 @@ class NodeView {
         score: score,
         changedAtMs: changedAtMs ?? this.changedAtMs,
         rejoined: rejoined ?? this.rejoined,
+        isLocal: isLocal,
       );
 }
 
@@ -191,8 +196,10 @@ class CoordinatorState {
   final bool localCompute;
   final List<SceneEntry> scene;
 
-  int get online => nodes.where((n) => n.alive).length;
-  int get offline => nodes.length - online;
+  /// Remote phones only (the ring in the topology).
+  List<NodeView> get workers => [for (final n in nodes) if (!n.isLocal) n];
+  int get online => workers.where((n) => n.alive).length;
+  int get offline => workers.length - online;
 
   String get invitePayload => inviteUri;
 

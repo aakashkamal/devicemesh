@@ -1,6 +1,5 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
-import 'dart:isolate';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -179,7 +178,7 @@ abstract class LiveController extends Notifier<LiveState> {
     _converting = true;
     try {
       final (uw, uh) = uprightSize(w, h, rot);
-      final rgba = await Isolate.run(() => nv21ToRgba(d, w, h, rot));
+      final rgba = await compute(_nv21ToRgbaArgs, <Object>[d, w, h, rot]);
       final im = await _decode(rgba, uw, uh);
       final old = state.frame;
       state = state.copyWith(frame: im);
@@ -247,3 +246,6 @@ final visionProvider =
     NotifierProvider<VisionController, LiveState>(VisionController.new);
 final soundProvider =
     NotifierProvider<SoundController, LiveState>(SoundController.new);
+
+Uint8List _nv21ToRgbaArgs(List<Object> a) =>
+    nv21ToRgba(a[0] as Uint8List, a[1] as int, a[2] as int, a[3] as int);

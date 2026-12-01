@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:mesh_core/mesh_core.dart';
@@ -60,6 +59,7 @@ class Detector {
   final List<String> labels;
   final int size;
   final _lock = _Lock();
+  int _dbg = 0;
 
   static Future<Detector> load() async {
     final labels = await loadLabels('assets/models/coco_labels.txt');
@@ -73,14 +73,17 @@ class Detector {
 
   Future<TaskOutput> handle(TaskInput input) async {
     final p = input.params;
-    final rgb = await Isolate.run(() => _prep([
-          input.data ?? Uint8List(0),
-          (p['w'] as num?)?.toInt() ?? 0,
-          (p['h'] as num?)?.toInt() ?? 0,
-          (p['rotation'] as num?)?.toInt() ?? 0,
-          '${p['format'] ?? 'nv21'}',
-          size,
-        ]));
+    // Build plain args first: a closure here would capture `this` (which
+    // holds a ReceivePort) and fail to cross the isolate boundary.
+    final args = <Object>[
+      input.data ?? Uint8List(0),
+      (p['w'] as num?)?.toInt() ?? 0,
+      (p['h'] as num?)?.toInt() ?? 0,
+      (p['rotation'] as num?)?.toInt() ?? 0,
+      '${p['format'] ?? 'nv21'}',
+      size,
+    ];
+    final rgb = await compute(_prep, args);
     final w = (p['w'] as num?)?.toInt() ?? 0, h = (p['h'] as num?)?.toInt() ?? 0;
     final rot = (p['rotation'] as num?)?.toInt() ?? 0;
     var (uw, uh) = uprightSize(w, h, rot);
@@ -89,6 +92,12 @@ class Detector {
       uh = (p['h'] as num?)?.toInt() ?? size;
     }
     final raw = await _lock.run(() => _runRaw(_itp, _iso, rgb));
+    if (kDebugMode && _dbg++ % 10 == 0) {
+      final all = parseDetections(_itp.getOutputTensors(), raw, labels,
+          Letterbox(uw <= 0 ? size : uw, uh <= 0 ? size : uh, size),
+          threshold: 0.0, max: 3);
+      debugPrint('DM_DET $uw x $uh top=$all');
+    }
     return TaskOutput({
       'objects': parseDetections(_itp.getOutputTensors(), raw, labels,
           Letterbox(uw <= 0 ? size : uw, uh <= 0 ? size : uh, size)),
@@ -102,7 +111,7 @@ class Detector {
 /// Decodes detection outputs, adapting to tensor order by shape/name.
 List<Map<String, dynamic>> parseDetections(
     List<Tensor> tensors, List<Uint8List> raw, List<String> labels, Letterbox lb,
-    {double threshold = 0.4, int max = 10}) {
+    {double threshold = 0.3, int max = 10}) {
   Float32List f(int i) => raw[i].buffer.asFloat32List(raw[i].offsetInBytes, raw[i].length ~/ 4);
   int boxes = -1, count = -1;
   final others = <int>[];
@@ -116,16 +125,24 @@ List<Map<String, dynamic>> parseDetections(
       others.add(i);
     }
   }
-  int scores = others.firstWhere(
-      (i) => tensors[i].name.toLowerCase().contains('score'),
-      orElse: () => others.length > 1 ? others[1] : others.first);
-  int classes = others.firstWhere((i) => i != scores);
-  if (!tensors[classes].name.toLowerCase().contains('class') &&
-      tensors[scores].name.toLowerCase().contains('class')) {
-    final t = scores;
-    scores = classes;
-    classes = t;
+  if (boxes < 0 || others.length < 2) {
+    throw StateError('detector needs post-processed outputs '
+        '(boxes, classes, scores, count); got ${tensors.map((t) => t.shape)}');
   }
+  // Class ids are whole numbers; scores are fractions in [0,1]. Decide by
+  // content, falling back to tensor names, so output order doesn't matter.
+  bool integral(int i) {
+    final v = f(i);
+    for (var k = 0; k < v.length && k < 25; k++) {
+      if (v[k] != v[k].roundToDouble()) return false;
+    }
+    return true;
+  }
+  int classes = others.firstWhere(integral,
+      orElse: () => others.firstWhere(
+          (i) => tensors[i].name.toLowerCase().contains('class'),
+          orElse: () => others.first));
+  final scores = others.firstWhere((i) => i != classes);
   final b = f(boxes), sc = f(scores), cl = f(classes);
   final n = count >= 0 ? f(count)[0].round().clamp(0, sc.length) : sc.length;
   final out = <Map<String, dynamic>>[];
