@@ -69,12 +69,16 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     try {
       final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
       final localOn = prefs.getBool('localCompute') ?? true;
+      final encOn = prefs.getBool('encryption') ?? true;
+      // Coordinator failover is verified in mesh_core + the simulator but has
+      // no promoted-coordinator UI yet, so the app keeps it off.
+      const foOn = false;
       final ml = ref.read(mlServiceProvider);
       await ml.load();
       final c = MeshCoordinator(
         nodeId,
         meshId,
-        const MeshConfig(),
+        MeshConfig(encryption: encOn, enableFailover: foOn),
         secure: true,
         security: sec,
         logger: kDebugMode ? (m) => debugPrint('DM_C $m') : null,
@@ -106,6 +110,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
           ip: ip ?? '',
           secure: true,
           localCompute: localOn,
+          encryption: encOn,
+          failover: foOn,
           clearError: true);
       _syncInvite();
       _sub = c.events.listen(_onEvent);
@@ -199,6 +205,24 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     state = state.copyWith(localCompute: v);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('localCompute', v);
+  }
+
+  /// Changes encryption / failover and restarts the mesh.
+  Future<void> restartWith({bool? encryption, bool? failover}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (encryption != null) await prefs.setBool('encryption', encryption);
+    if (failover != null) await prefs.setBool('failover', failover);
+    await stop();
+    await start();
+  }
+
+  /// Wipes the saved identity, pins and code, then restarts.
+  Future<void> resetMesh() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('coordSecurity');
+    await prefs.remove('meshId');
+    await stop();
+    await start();
   }
 
   /// Adds a scene-timeline entry (max 100).
@@ -296,11 +320,22 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     final sorted = [..._latencies]..sort();
     int pct(double p) =>
         sorted.isEmpty ? 0 : sorted[((sorted.length - 1) * p).round()];
+    // Two phones of the same model get a short id suffix so people can tell
+    // them apart ("Galaxy A52 · 3f2c").
+    final modelCount = <String, int>{};
+    for (final n in c.nodes) {
+      if (!n.isLocal) {
+        modelCount[n.caps.deviceModel] = (modelCount[n.caps.deviceModel] ?? 0) + 1;
+      }
+    }
+    String display(NodeRecord n) => (modelCount[n.caps.deviceModel] ?? 0) > 1
+        ? '${n.caps.deviceModel} · ${n.id.substring(0, n.id.length < 4 ? n.id.length : 4)}'
+        : n.caps.deviceModel;
     final nodes = [
       for (final n in c.nodes)
         NodeView(
           id: n.id,
-          name: n.isLocal ? 'This phone' : n.caps.deviceModel,
+          name: n.isLocal ? 'This phone' : display(n),
           isLocal: n.isLocal,
           caps: n.caps,
           consent: n.consent,

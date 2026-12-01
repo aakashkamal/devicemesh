@@ -206,6 +206,7 @@ class MlService {
 
   List<String> get models => [
         'sim',
+        'noop',
         if (detector != null) 'detect',
         if (sound != null) 'sound',
       ];
@@ -227,6 +228,11 @@ class MlService {
 
   /// Registers handlers on [register] (worker or coordinator).
   void registerAll(void Function(String, TaskHandler) register) {
+    register('noop', (input) async => TaskOutput({
+          if (input.params['w'] != null) 'w': input.params['w'],
+          if (input.params['h'] != null) 'h': input.params['h'],
+          if (input.params['rotation'] != null) 'rotation': input.params['rotation'],
+        }));
     final d = detector, s = sound;
     if (d != null) register('detect', d.handle);
     if (s != null) register('sound', s.handle);

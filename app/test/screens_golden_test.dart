@@ -1,3 +1,4 @@
+import 'package:devicemesh/services/bench_controller.dart';
 import 'package:devicemesh/screens/coordinator_shell.dart';
 import 'package:devicemesh/screens/join_screen.dart';
 import 'package:devicemesh/screens/role_screen.dart';
@@ -76,21 +77,25 @@ void main() {
 
   testWidgets('bench running', (t) async {
     await pumpScreen(t, const CoordinatorShell(initialTab: 2), overrides: [
-      coord(coordState(
-          nodes: liveNodes.take(2).toList(),
-          bench: const BenchState(
-              running: true, total: 300, done: 214, perNode: {'a': 128, 'b': 86})))
+      coord(coordState(nodes: liveNodes.take(2).toList())),
+      benchOv(BenchViewState(
+          dataset: fakeDataset,
+          running: true,
+          total: 300,
+          done: 214,
+          perNode: const {'a': 128, 'b': 86}))
     ]);
     await shot(t, 'bench_running');
   });
 
   testWidgets('bench done', (t) async {
-    final run = BenchRun(300, 2, fakeReport(), DateTime(2026));
     await pumpScreen(t, const CoordinatorShell(initialTab: 2), overrides: [
-      coord(coordState(
-          nodes: liveNodes.take(2).toList(),
-          bench: BenchState(last: run, history: [run, BenchRun(100, 2, fakeReport(total: 100), DateTime(2026))],
-              csvPath: '/data/user/0/com.devicemesh.devicemesh/app_flutter/devicemesh_job1.csv')))
+      coord(coordState(nodes: liveNodes.take(2).toList())),
+      benchOv(BenchViewState(
+          dataset: fakeDataset,
+          last: fakeRun('r2', 2, 28.5),
+          history: [fakeRun('r2', 2, 28.5), fakeRun('r1', 1, 16.2)],
+          csvPath: '/data/user/0/com.devicemesh.devicemesh/app_flutter/exports/devicemesh_1.csv'))
     ]);
     await shot(t, 'bench_done');
   });

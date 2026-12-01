@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
 
 import 'package:devicemesh/screens/join_screen.dart';
+import 'package:devicemesh/services/bench_controller.dart';
 import 'package:devicemesh/services/coordinator_controller.dart';
 import 'package:devicemesh/services/device_profile.dart';
 import 'package:devicemesh/services/models.dart';
@@ -200,3 +201,43 @@ PacketBus liveBus() {
   b.add('c', PacketKind.requeue, kNow - 150, force: true);
   return b;
 }
+
+class FakeBench extends BenchController {
+  FakeBench(this.s);
+  final BenchViewState s;
+  @override
+  BenchViewState build() => s;
+}
+
+RunSummary fakeRun(String id, int nodes, double fps, {int lost = 0}) => RunSummary(
+      runId: id,
+      datasetId: fakeDataset.id,
+      nodeIds: ['a', 'b', 'c'].take(nodes).toList(),
+      nodeNames: const {'a': 'Pixel 7', 'b': 'Galaxy A52', 'c': 'Moto G'},
+      crypto: true,
+      wallMs: (300 * 1000 / fps).round(),
+      fps: fps,
+      p50: 120,
+      p95: 210,
+      lost: lost,
+      requeued: 3,
+      objects: 412,
+      chunks: 300,
+      perNode: const {'a': 160, 'b': 100, 'c': 40},
+      batteryStart: const {'a': 87, 'b': 54, 'c': 22},
+      batteryEnd: const {'a': 86, 'b': 53, 'c': 21},
+      failovers: const [],
+      at: 1000,
+    );
+
+final fakeDataset = DatasetInfo(
+    count: 300,
+    w: 640,
+    h: 480,
+    rotation: 90,
+    capturedAt: DateTime(2026, 12, 1, 12, 3).millisecondsSinceEpoch,
+    sourceNode: 'b',
+    sourceName: 'Galaxy A52',
+    dir: '/tmp');
+
+Override benchOv(BenchViewState s) => benchProvider.overrideWith(() => FakeBench(s));

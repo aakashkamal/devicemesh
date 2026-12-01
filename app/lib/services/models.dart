@@ -171,6 +171,8 @@ class CoordinatorState {
     this.localCompute = true,
     this.scene = const [],
     this.coordinatorPub = '',
+    this.encryption = true,
+    this.failover = false,
   });
 
   final CoordPhase phase;
@@ -195,6 +197,7 @@ class CoordinatorState {
   final List<PairedNode> paired;
   final bool localCompute;
   final List<SceneEntry> scene;
+  final bool encryption, failover;
 
   /// Remote phones only (the ring in the topology).
   List<NodeView> get workers => [for (final n in nodes) if (!n.isLocal) n];
@@ -226,6 +229,8 @@ class CoordinatorState {
     List<PairedNode>? paired,
     bool? localCompute,
     List<SceneEntry>? scene,
+    bool? encryption,
+    bool? failover,
   }) =>
       CoordinatorState(
         phase: phase ?? this.phase,
@@ -249,6 +254,8 @@ class CoordinatorState {
         paired: paired ?? this.paired,
         localCompute: localCompute ?? this.localCompute,
         scene: scene ?? this.scene,
+        encryption: encryption ?? this.encryption,
+        failover: failover ?? this.failover,
       );
 }
 

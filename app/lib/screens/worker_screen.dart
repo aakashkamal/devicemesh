@@ -72,6 +72,7 @@ class WorkerScreen extends ConsumerWidget {
       WorkerStatus.idle => (RingMode.idle, 'Idle — waiting for work', C.ok),
       WorkerStatus.connecting => (RingMode.connecting, 'Connecting…', C.warn),
       WorkerStatus.disconnected => (RingMode.bad, 'Reconnecting…', C.bad),
+      WorkerStatus.coordinatorLost => (RingMode.bad, 'Coordinator lost — reconnecting', C.warn),
       WorkerStatus.rejected => (RingMode.bad, 'Not allowed to join — wrong or expired code', C.bad),
     };
     final title = s.rttMs == null

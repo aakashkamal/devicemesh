@@ -18,6 +18,7 @@ class Chunk {
     this.streamId,
     this.sensorTs,
     this.receivedAtMs,
+    this.allowedNodes,
   });
 
   /// Unique chunk id.
@@ -49,6 +50,9 @@ class Chunk {
 
   /// Coordinator receive time (ms) for live chunks.
   final int? receivedAtMs;
+
+  /// When non-null only these node ids may run the chunk.
+  final Set<String>? allowedNodes;
 
   /// True for live-stream chunks.
   bool get isLive => streamId != null;
@@ -95,6 +99,8 @@ class Scheduler {
   /// Whether [n] may take [c] right now.
   bool isEligible(NodeRecord n, Chunk c, {int extraInflight = 0}) {
     if (n.status != NodeStatus.alive) return false;
+    final allow = c.allowedNodes;
+    if (allow != null && !allow.contains(n.id)) return false;
     if (n.inflight.length + extraInflight >=
         (n.maxInflight ?? config.maxInflightPerNode)) {
       return false;

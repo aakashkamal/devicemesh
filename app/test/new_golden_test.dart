@@ -17,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
 
 import 'harness.dart';
+import 'package:devicemesh/services/bench_controller.dart';
 
 Future<void> shot(WidgetTester t, String name) => expectLater(
     find.byType(MaterialApp), matchesGoldenFile('../../docs/screens/$name.png'));
@@ -165,5 +166,32 @@ void main() {
     await t.pumpAndSettle();
     expect(t.takeException(), isNull);
     await shot(t, 'join_manual');
+  });
+
+  testWidgets('bench dataset', (t) async {
+    final im = (await t.runAsync(fakeFrame))!;
+    await pumpScreen(t, const CoordinatorShell(initialTab: 2), overrides: [
+      coord(coordState(nodes: [camNode('b', 'Galaxy A52'), ...liveNodes.take(2)])),
+      benchOv(BenchViewState(dataset: fakeDataset, thumbs: List.filled(9, im)))
+    ]);
+    await shot(t, 'bench_dataset');
+  });
+
+  testWidgets('bench scaling', (t) async {
+    final runs = [fakeRun('r3', 3, 41.0), fakeRun('r2', 2, 28.5), fakeRun('r1', 1, 15.2)];
+    await pumpScreen(t, const CoordinatorShell(initialTab: 2), overrides: [
+      coord(coordState(nodes: liveNodes)),
+      benchOv(BenchViewState(dataset: fakeDataset, last: runs.first, history: runs))
+    ]);
+    await t.drag(find.byType(ListView).first, const Offset(0, -2400));
+    await t.pump(const Duration(milliseconds: 300));
+    await shot(t, 'bench_scaling');
+  });
+
+  testWidgets('settings security', (t) async {
+    await pumpScreen(t, const CoordinatorShell(initialTab: 3), overrides: [
+      coord(coordState(nodes: liveNodes).copyWith(encryption: false, secure: true))
+    ]);
+    await shot(t, 'settings_security');
   });
 }

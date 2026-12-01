@@ -468,8 +468,11 @@ class MeshCoordinator {
     _schedule();
   }
 
-  /// Submits a job and completes when every chunk has a result.
-  Future<JobReport> submitJob(String kind, List<ChunkInput> inputs) {
+  /// Submits a job and completes when every chunk has a result. With
+  /// [allowedNodes] only those node ids may run its chunks (they wait if none
+  /// of them is alive).
+  Future<JobReport> submitJob(String kind, List<ChunkInput> inputs,
+      {Set<String>? allowedNodes}) {
     if (_stopped) return Future.error(StateError('coordinator stopped'));
     final jobId = '$nodeId-j${++_jobSeq}';
     final chunks = [
@@ -482,6 +485,7 @@ class MeshCoordinator {
           params: inputs[i].params,
           data: inputs[i].data,
           requires: inputs[i].requires,
+          allowedNodes: allowedNodes,
         ),
     ];
     final job = _Job(
@@ -737,7 +741,7 @@ class MeshCoordinator {
 
   void _sendMembers() {
     final sec = _sec;
-    if (sec == null || _stopped) return;
+    if (sec == null || _stopped || !config.enableFailover) return;
     final members = [
       for (final n in _registry.alive)
         if (!n.isLocal && n.pub != null && _conns.containsKey(n.id))
@@ -817,7 +821,7 @@ class MeshCoordinator {
   void _heartbeatTick() {
     final ts = _now().microsecondsSinceEpoch;
     for (final n in _registry.alive) {
-      _conns[n.id]?.sendMessage(MessageType.heartbeat, {'ts': ts}, to: n.id, ts: _ms);
+      _conns[n.id]?.sendMessage(MessageType.heartbeat, {'ts': ts, if (n.rttMs > 0) 'rtt': n.rttMs}, to: n.id, ts: _ms);
     }
   }
 

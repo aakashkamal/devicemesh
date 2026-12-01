@@ -1,6 +1,6 @@
+import 'package:devicemesh/services/bench_controller.dart';
 import 'package:devicemesh/screens/coordinator_shell.dart';
 import 'package:devicemesh/services/coordinator_controller.dart';
-import 'package:devicemesh/services/models.dart';
 import 'package:devicemesh/ui/ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,11 +43,11 @@ void main() {
   }
 
   testWidgets('Bench shows lost = 0', (t) async {
-    final run = BenchRun(300, 2, fakeReport(), DateTime(2026));
     await pumpScreen(t, const CoordinatorShell(initialTab: 2), overrides: [
-      coordinatorProvider.overrideWith(() => FakeCoordinator(coordState(
-          nodes: liveNodes.take(2).toList(),
-          bench: BenchState(last: run, history: [run]))))
+      coordinatorProvider.overrideWith(
+          () => FakeCoordinator(coordState(nodes: liveNodes.take(2).toList()))),
+      benchOv(BenchViewState(
+          dataset: fakeDataset, last: fakeRun('r1', 2, 28.5), history: [fakeRun('r1', 2, 28.5)]))
     ]);
     expect(find.text('0'), findsWidgets);
     expect(find.text('Nothing lost'), findsOneWidget);

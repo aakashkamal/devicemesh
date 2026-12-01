@@ -160,7 +160,7 @@ class CoordinatorHome extends ConsumerWidget {
             icon: LucideIcons.lock,
             title: 'Security',
             caption: s.secure
-                ? 'Paired · encrypted${s.rejected > 0 ? ' · ${s.rejected} rejected' : ''}'
+                ? '${s.encryption ? 'Paired · encrypted' : 'Paired · Encryption off'}${s.rejected > 0 ? ' · ${s.rejected} rejected' : ''}'
                 : 'Open',
             control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
             onTap: () => showSecuritySheet(context),

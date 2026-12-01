@@ -55,11 +55,33 @@ class SettingsScreen extends ConsumerWidget {
                 onChanged: (v) =>
                     ref.read(coordinatorProvider.notifier).setLocalCompute(v)),
           ),
+          _Row(
+            label: 'Encryption',
+            value: s.encryption ? 'On' : 'Off only to measure crypto overhead',
+            trailing: MeshToggle(
+                value: s.encryption,
+                label: 'Encryption',
+                onChanged: (v) => _confirm(
+                    context,
+                    'Restart the mesh?',
+                    'Phones will reconnect with encryption ${v ? 'on' : 'off'}. Pairing is still required.',
+                    'Restart',
+                    () => ref.read(coordinatorProvider.notifier).restartWith(encryption: v))),
+          ),
           _Row(label: 'Network address', value: (s.ip ?? '').isEmpty ? 'Not on Wi-Fi' : '${s.ip}:${s.port}'),
           _Row(label: 'Mesh id', value: s.meshId.isEmpty ? '—' : s.meshId),
         ]),
         const SizedBox(height: Sp.s12),
         _Group(index: 2, children: [
+          _Row(
+            label: 'Reset mesh',
+            value: 'Forget the saved code and paired phones',
+            danger: true,
+            trailing: const Icon(LucideIcons.trash2, size: 18, color: C.bad),
+            onTap: () => _confirm(context, 'Reset this mesh?',
+                'Every phone will have to pair again with a new code.', 'Reset',
+                () => ref.read(coordinatorProvider.notifier).resetMesh()),
+          ),
           _Row(
             label: 'Stop the mesh',
             danger: true,
@@ -92,7 +114,9 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ]),
         const SizedBox(height: Sp.s12),
-        _Group(index: 3, children: [
+        _Group(index: 3, children: [_Metrics(ref: ref)]),
+        const SizedBox(height: Sp.s12),
+        _Group(index: 4, children: [
           const _Row(label: 'DeviceMesh', value: 'Version 0.1.0'),
           const _Row(label: 'About', value: 'Built with Flutter, mesh_core'),
         ]),
@@ -163,5 +187,73 @@ class _Row extends StatelessWidget {
       ),
     );
     return onTap == null ? row : Pressable(onTap: onTap, scale: 0.985, child: row);
+  }
+}
+
+Future<void> _confirm(BuildContext context, String title, String body, String action,
+    Future<void> Function() go) {
+  return showMeshSheet(
+    context,
+    builder: (ctx) => Column(children: [
+      Text(title, style: T.title22()),
+      const SizedBox(height: 8),
+      Text(body, style: T.body14(C.ink2), textAlign: TextAlign.center),
+      const SizedBox(height: 20),
+      MeshButton(
+          label: action,
+          kind: ButtonKind.danger,
+          expand: true,
+          onTap: () {
+            Navigator.pop(ctx);
+            go();
+          }),
+      const SizedBox(height: 8),
+      MeshButton(
+          label: 'Cancel', kind: ButtonKind.glass, expand: true, onTap: () => Navigator.pop(ctx)),
+    ]),
+  );
+}
+
+/// Live measurements read from the coordinator (nothing estimated).
+class _Metrics extends StatelessWidget {
+  const _Metrics({required this.ref});
+  final WidgetRef ref;
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(coordinatorProvider);
+    final cc = ref.read(coordinatorProvider.notifier);
+    final c = cc.coordinator;
+    final lines = <(String, String)>[];
+    if (c != null) {
+      for (final e in c.metrics.timelines.entries) {
+        final t = e.value;
+        if (t.helloReceivedAt != null && t.pairedAt != null) {
+          lines.add(('${cc.nameOf(e.key)} paired in', '${t.pairedAt! - t.helloReceivedAt!} ms'));
+        }
+      }
+      final st = c.securityStats;
+      final per = st.encryptFrames == 0 ? null : st.encryptUs / st.encryptFrames;
+      lines.add((
+        'Crypto per frame',
+        s.encryption ? (per == null ? 'No frames yet' : '${per.toStringAsFixed(0)} µs') : 'Encryption off'
+      ));
+      lines.add(('Bytes encrypted', '${st.encryptBytes}'));
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      child: SizedBox(width: double.infinity, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Live metrics', style: T.label15()),
+        const SizedBox(height: 8),
+        if (lines.isEmpty) Text('Nothing measured yet.', style: T.caption()),
+        for (final l in lines)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(children: [
+              Expanded(child: Text(l.$1, style: T.body14(C.ink2))),
+              Text(l.$2, style: T.tabular(T.body14())),
+            ]),
+          ),
+      ])),
+    );
   }
 }

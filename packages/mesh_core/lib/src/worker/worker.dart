@@ -146,6 +146,10 @@ class MeshWorker {
   /// Worker lifecycle and task events.
   Stream<WorkerEvent> get events => _events.stream;
 
+  /// Round-trip time to the coordinator as measured by the coordinator
+  /// (reported in its heartbeats); null until known.
+  double? coordinatorRttMs;
+
   /// Current consent.
   Consent get consent => _consent;
 
@@ -376,6 +380,8 @@ class MeshWorker {
     if (_hung || conn != _conn) return;
     switch (env.type) {
       case MessageType.heartbeat:
+        final r = env.payload['rtt'];
+        if (r is num) coordinatorRttMs = r.toDouble();
         conn.sendMessage(MessageType.heartbeatAck, {'ts': env.payload['ts']});
       case MessageType.pairOk:
         _coordinatorId = env.payload['coordinatorId'] as String?;

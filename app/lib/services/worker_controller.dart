@@ -98,7 +98,7 @@ class JoinController extends Notifier<JoinState> {
       connecting: v, error: error, clearError: error == null);
 }
 
-enum WorkerStatus { connecting, idle, working, rejected, disconnected }
+enum WorkerStatus { connecting, idle, working, rejected, disconnected, coordinatorLost }
 
 enum Sharing { none, camera, mic }
 
@@ -137,6 +137,7 @@ class WorkerState {
   WorkerState copyWith({
     WorkerStatus? status,
     int? chunksDone,
+    int? rttMs,
     Consent? consent,
     int? battery,
     bool? charging,
@@ -152,7 +153,7 @@ class WorkerState {
       WorkerState(
         status: status ?? this.status,
         chunksDone: chunksDone ?? this.chunksDone,
-        rttMs: rttMs,
+        rttMs: rttMs ?? this.rttMs,
         coordinatorName: coordinatorName ?? this.coordinatorName,
         consent: consent ?? this.consent,
         battery: battery ?? this.battery,
@@ -227,9 +228,11 @@ class WorkerController extends Notifier<WorkerState> {
   }
 
   bool _joining = false;
+  Timer? _rttTimer;
 
   Future<void> _teardown() async {
     _capsTimer?.cancel();
+    _rttTimer?.cancel();
     _idleTimer?.cancel();
     await _sub?.cancel();
     _sub = null;
@@ -262,7 +265,7 @@ class WorkerController extends Notifier<WorkerState> {
     await prefs.setString('identity', jsonEncode(await id.toJson()));
     final ml = ref.read(mlServiceProvider);
     await ml.load();
-    final w = MeshWorker(profile.nodeId, const MeshConfig(),
+    final w = MeshWorker(profile.nodeId, const MeshConfig(enableFailover: true),
         capsProvider: ctl.buildCaps,
         identity: id,
         logger: kDebugMode ? (m) => debugPrint('DM_W $m') : null);
@@ -303,6 +306,11 @@ class WorkerController extends Notifier<WorkerState> {
       await WakelockPlus.enable();
     } catch (_) {}
     _capsTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshCaps());
+    _rttTimer?.cancel();
+    _rttTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      final r = _w?.coordinatorRttMs;
+      if (r != null && r > 0) state = state.copyWith(rttMs: r.round());
+    });
     _refreshCaps();
     return null;
   }
@@ -346,8 +354,11 @@ class WorkerController extends Notifier<WorkerState> {
         }
       case WorkerEventType.rejected:
         state = state.copyWith(status: WorkerStatus.rejected);
-      case WorkerEventType.failoverStarted || WorkerEventType.promotedToCoordinator:
-        break;
+      case WorkerEventType.failoverStarted:
+        state = state.copyWith(status: WorkerStatus.coordinatorLost);
+      case WorkerEventType.promotedToCoordinator:
+        // Gap: the promoted MeshCoordinator is not wired to the coordinator UI.
+        state = state.copyWith(status: WorkerStatus.coordinatorLost);
     }
   }
 
