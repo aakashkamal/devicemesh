@@ -1,0 +1,279 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mesh_core/mesh_core.dart';
+import 'package:network_info_plus/network_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:uuid/uuid.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
+import '../ui/motion.dart';
+import 'device_profile.dart';
+import 'models.dart';
+import 'nsd_discovery.dart';
+import 'providers.dart';
+
+class CoordinatorController extends Notifier<CoordinatorState> {
+  MeshCoordinator? _c;
+  NsdDiscovery? _nsd;
+  StreamSubscription<MeshEvent>? _sub;
+  Timer? _tick;
+  final _completions = <int>[]; // ms timestamps
+  final _latencies = <int>[];
+  final _deadMoved = <String, int>{};
+  final _changed = <String, int>{};
+  final _rejoined = <String>{};
+  final _names = <String, String>{};
+
+  @override
+  CoordinatorState build() => const CoordinatorState();
+
+  PacketBus get _bus => ref.read(packetBusProvider);
+
+  Future<void> start() async {
+    if (state.phase == CoordPhase.running || state.phase == CoordPhase.starting) {
+      return;
+    }
+    final profile = ref.read(deviceProfileProvider);
+    final meshId = const Uuid().v4().substring(0, 8);
+    state = CoordinatorState(
+        phase: CoordPhase.starting, meshId: meshId, meshName: profile.name);
+    try {
+      final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
+      final c = MeshCoordinator(nodeId, meshId, const MeshConfig());
+      _c = c;
+      final port = await c.start(port: 0);
+      final ip = await _lanIp();
+      state = state.copyWith(
+          phase: CoordPhase.running, port: port, ip: ip ?? '', clearError: true);
+      _sub = c.events.listen(_onEvent);
+      _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
+      try {
+        await WakelockPlus.enable();
+      } catch (_) {}
+      final nsd = _nsd = NsdDiscovery();
+      try {
+        await nsd.advertise(
+            NodeAdvert(
+                nodeId: nodeId,
+                meshId: meshId,
+                host: ip ?? '',
+                port: port,
+                role: NodeRole.coordinator),
+            name: profile.name);
+      } catch (_) {
+        state = state.copyWith(advertising: false);
+      }
+      _log('Mesh started on port $port', LogKind.info);
+    } catch (e) {
+      state = state.copyWith(phase: CoordPhase.error, error: 'Could not start the mesh: $e');
+    }
+  }
+
+  Future<String?> _lanIp() async {
+    try {
+      final ip = await NetworkInfo().getWifiIP();
+      if (ip != null && ip.isNotEmpty) return ip;
+    } catch (_) {}
+    try {
+      for (final i in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+        for (final a in i.addresses) {
+          if (!a.isLoopback) return a.address;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  void _log(String text, LogKind kind) {
+    final l = [LogLine(DateTime.now(), text, kind), ...state.log];
+    state = state.copyWith(log: l.take(50).toList());
+  }
+
+  String _nameOf(String id) => _names[id] ?? 'A phone';
+
+  void _onEvent(MeshEvent e) {
+    final now = MeshClock.nowMs;
+    switch (e) {
+      case NodeJoined():
+        final again = _names.containsKey(e.nodeId);
+        _names[e.nodeId] = e.caps.deviceModel;
+        _changed[e.nodeId] = now;
+        if (again) _rejoined.add(e.nodeId);
+        HapticFeedback.mediumImpact();
+        _log('${e.caps.deviceModel} ${again ? 'rejoined' : 'joined'}', LogKind.join);
+        _refresh(force: true);
+      case NodeDead():
+        _changed[e.nodeId] = now;
+        _rejoined.remove(e.nodeId);
+        HapticFeedback.heavyImpact();
+        Timer(const Duration(milliseconds: 120), () {
+          final n = _deadMoved.remove(e.nodeId) ?? 0;
+          _log(
+              n > 0
+                  ? '${_nameOf(e.nodeId)} went offline — $n chunks moved'
+                  : '${_nameOf(e.nodeId)} went offline',
+              LogKind.dead);
+        });
+        _refresh(force: true);
+      case NodeLeft():
+        _log('${_nameOf(e.nodeId)} left', LogKind.info);
+        _refresh(force: true);
+      case NodeUpdated():
+        _refresh();
+      case ChunkAssigned():
+        _bus.add(e.nodeId, PacketKind.assign, now);
+      case ChunkCompleted():
+        _bus.add(e.nodeId, PacketKind.complete, now);
+        _completions.add(now);
+        _latencies.add(e.latencyMs);
+        if (_latencies.length > 100) _latencies.removeAt(0);
+        if (state.bench.running) {
+          final m = Map<String, int>.from(state.bench.perNode);
+          m[e.nodeId] = (m[e.nodeId] ?? 0) + 1;
+          state = state.copyWith(bench: state.bench.copyWith(perNode: m));
+        }
+      case ChunkRequeued():
+        _bus.add(e.fromNodeId, PacketKind.requeue, now, force: true);
+        if (e.reason == 'dead') {
+          _deadMoved[e.fromNodeId] = (_deadMoved[e.fromNodeId] ?? 0) + 1;
+        }
+      case JobProgress():
+        state = state.copyWith(
+            bench: state.bench.copyWith(done: e.completed, total: e.total));
+      case JobCompleted():
+        break;
+    }
+  }
+
+  void _refresh({bool force = false}) {
+    final c = _c;
+    if (c == null) return;
+    final now = MeshClock.nowMs;
+    _bus.prune(now);
+    _completions.removeWhere((t) => now - t > 5000);
+    final thr = _completions.length / 5.0;
+    final sorted = [..._latencies]..sort();
+    int pct(double p) =>
+        sorted.isEmpty ? 0 : sorted[((sorted.length - 1) * p).round()];
+    final nodes = [
+      for (final n in c.nodes)
+        NodeView(
+          id: n.id,
+          name: n.caps.deviceModel,
+          caps: n.caps,
+          consent: n.consent,
+          status: switch (n.status) {
+            NodeStatus.alive => NodeLive.alive,
+            NodeStatus.joining => NodeLive.suspect,
+            NodeStatus.dead => NodeLive.dead,
+            NodeStatus.left => NodeLive.left,
+          },
+          rttMs: n.rttMs,
+          completed: n.completed,
+          score: c.scheduler.scoreFor(n),
+          changedAtMs: _changed[n.id] ?? -100000,
+          rejoined: _rejoined.contains(n.id),
+        )
+    ];
+    for (final n in nodes) {
+      _names[n.id] = n.name;
+    }
+    state = state.copyWith(
+        nodes: nodes,
+        metrics: MeshMetrics(throughput: thr, p50: pct(0.5), p95: pct(0.95)));
+  }
+
+  Future<void> runBenchmark(int chunks) async {
+    final c = _c;
+    if (c == null || state.bench.running) return;
+    if (state.online == 0) {
+      state = state.copyWith(
+          bench: state.bench.copyWith(error: 'No phones are online yet.'));
+      return;
+    }
+    final nodesNow = state.online;
+    state = state.copyWith(
+        bench: state.bench.copyWith(
+            running: true, total: chunks, done: 0, perNode: {}, clearError: true));
+    try {
+      final report = await c.submitJob('sim', [
+        for (var i = 0; i < chunks; i++) const ChunkInput(params: {'work': 1})
+      ]);
+      final run = BenchRun(chunks, nodesNow, report, DateTime.now());
+      state = state.copyWith(
+          bench: state.bench.copyWith(
+              running: false,
+              done: report.completed,
+              last: run,
+              history: [run, ...state.bench.history]));
+      _log('Benchmark: $chunks chunks in ${(report.wallTimeMs / 1000).toStringAsFixed(1)} s',
+          LogKind.job);
+    } catch (e) {
+      state = state.copyWith(
+          bench: state.bench.copyWith(running: false, error: 'Run failed: $e'));
+    }
+  }
+
+  /// Writes summary + per-chunk timings; returns the file path.
+  Future<String?> exportCsv() async {
+    final run = state.bench.last;
+    if (run == null) return null;
+    final r = run.report;
+    final b = StringBuffer()
+      ..writeln('summary_key,value')
+      ..writeln('job_id,${r.jobId}')
+      ..writeln('chunks,${r.total}')
+      ..writeln('completed,${r.completed}')
+      ..writeln('lost,${r.lost}')
+      ..writeln('requeued,${r.requeued}')
+      ..writeln('wall_ms,${r.wallTimeMs}')
+      ..writeln('throughput_per_s,${r.throughputPerSec.toStringAsFixed(2)}')
+      ..writeln('p50_ms,${r.p50Ms}')
+      ..writeln('p95_ms,${r.p95Ms}')
+      ..writeln()
+      ..write(r.toCsv());
+    try {
+      final dir = await getApplicationDocumentsDirectory();
+      final f = File('${dir.path}/devicemesh_${r.jobId}.csv');
+      await f.writeAsString(b.toString());
+      state = state.copyWith(bench: state.bench.copyWith(csvPath: f.path));
+      return f.path;
+    } catch (e) {
+      state = state.copyWith(
+          bench: state.bench.copyWith(error: 'Could not save the CSV: $e'));
+      return null;
+    }
+  }
+
+  Future<void> shareCsv() async {
+    final path = state.bench.csvPath;
+    if (path == null) return;
+    try {
+      await SharePlus.instance.share(ShareParams(files: [XFile(path)]));
+    } catch (_) {}
+  }
+
+  Future<void> stop() async {
+    _tick?.cancel();
+    await _sub?.cancel();
+    await _nsd?.stop();
+    try {
+      await WakelockPlus.disable();
+    } catch (_) {}
+    await _c?.stop();
+    _c = null;
+    _nsd = null;
+    _completions.clear();
+    _latencies.clear();
+    _names.clear();
+    state = const CoordinatorState();
+  }
+}
+
+final coordinatorProvider =
+    NotifierProvider<CoordinatorController, CoordinatorState>(
+        CoordinatorController.new);

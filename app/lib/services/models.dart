@@ -1,0 +1,275 @@
+import 'dart:convert';
+
+import 'package:mesh_core/mesh_core.dart';
+
+/// Live status of a node as drawn in the UI.
+enum NodeLive { alive, suspect, dead, left }
+
+/// Immutable UI view of a [NodeRecord].
+class NodeView {
+  const NodeView({
+    required this.id,
+    required this.name,
+    required this.caps,
+    required this.consent,
+    required this.status,
+    this.rttMs = 0,
+    this.completed = 0,
+    this.score = 0,
+    this.changedAtMs = -100000,
+    this.rejoined = false,
+  });
+
+  final String id;
+  final String name;
+  final Capabilities caps;
+  final Consent consent;
+  final NodeLive status;
+  final double rttMs;
+  final int completed;
+  final double score;
+
+  /// MeshClock time of the last join / death.
+  final int changedAtMs;
+  final bool rejoined;
+
+  bool get alive => status == NodeLive.alive || status == NodeLive.suspect;
+
+  /// Short label that fits inside an orb.
+  String get shortName => shortenName(name);
+
+  NodeView copyWith({NodeLive? status, int? changedAtMs, bool? rejoined}) =>
+      NodeView(
+        id: id,
+        name: name,
+        caps: caps,
+        consent: consent,
+        status: status ?? this.status,
+        rttMs: rttMs,
+        completed: completed,
+        score: score,
+        changedAtMs: changedAtMs ?? this.changedAtMs,
+        rejoined: rejoined ?? this.rejoined,
+      );
+}
+
+String shortenName(String n, {int max = 9}) {
+  final t = n.trim();
+  if (t.length <= max) return t;
+  final first = t.split(' ').first;
+  if (first.length >= 3 && first.length <= max) return first;
+  return '${t.substring(0, max - 1)}…';
+}
+
+/// Rolling mesh metrics.
+class MeshMetrics {
+  const MeshMetrics({this.throughput = 0, this.p50 = 0, this.p95 = 0});
+  final double throughput;
+  final int p50, p95;
+}
+
+enum LogKind { join, dead, info, job }
+
+class LogLine {
+  const LogLine(this.at, this.text, this.kind);
+  final DateTime at;
+  final String text;
+  final LogKind kind;
+}
+
+/// One finished benchmark run.
+class BenchRun {
+  const BenchRun(this.chunks, this.nodes, this.report, this.at);
+  final int chunks;
+  final int nodes;
+  final JobReport report;
+  final DateTime at;
+}
+
+class BenchState {
+  const BenchState({
+    this.running = false,
+    this.total = 0,
+    this.done = 0,
+    this.perNode = const {},
+    this.last,
+    this.history = const [],
+    this.error,
+    this.csvPath,
+  });
+
+  final bool running;
+  final int total, done;
+  final Map<String, int> perNode;
+  final BenchRun? last;
+  final List<BenchRun> history;
+  final String? error;
+  final String? csvPath;
+
+  BenchState copyWith({
+    bool? running,
+    int? total,
+    int? done,
+    Map<String, int>? perNode,
+    BenchRun? last,
+    List<BenchRun>? history,
+    String? error,
+    bool clearError = false,
+    String? csvPath,
+  }) =>
+      BenchState(
+        running: running ?? this.running,
+        total: total ?? this.total,
+        done: done ?? this.done,
+        perNode: perNode ?? this.perNode,
+        last: last ?? this.last,
+        history: history ?? this.history,
+        error: clearError ? null : (error ?? this.error),
+        csvPath: csvPath ?? this.csvPath,
+      );
+}
+
+enum CoordPhase { idle, starting, running, error }
+
+class CoordinatorState {
+  const CoordinatorState({
+    this.phase = CoordPhase.idle,
+    this.port = 0,
+    this.ip,
+    this.meshId = '',
+    this.meshName = '',
+    this.nodes = const [],
+    this.log = const [],
+    this.metrics = const MeshMetrics(),
+    this.bench = const BenchState(),
+    this.error,
+    this.advertising = true,
+  });
+
+  final CoordPhase phase;
+  final int port;
+  final String? ip;
+  final String meshId;
+  final String meshName;
+  final List<NodeView> nodes;
+  final List<LogLine> log;
+  final MeshMetrics metrics;
+  final BenchState bench;
+  final String? error;
+
+  /// False when NSD advertising failed (QR still works).
+  final bool advertising;
+
+  int get online => nodes.where((n) => n.alive).length;
+  int get offline => nodes.length - online;
+
+  String get invitePayload => encodeInvite(InvitePayload(
+      meshId: meshId, host: ip ?? '', port: port, name: meshName));
+
+  CoordinatorState copyWith({
+    CoordPhase? phase,
+    int? port,
+    String? ip,
+    String? meshId,
+    String? meshName,
+    List<NodeView>? nodes,
+    List<LogLine>? log,
+    MeshMetrics? metrics,
+    BenchState? bench,
+    String? error,
+    bool clearError = false,
+    bool? advertising,
+  }) =>
+      CoordinatorState(
+        phase: phase ?? this.phase,
+        port: port ?? this.port,
+        ip: ip ?? this.ip,
+        meshId: meshId ?? this.meshId,
+        meshName: meshName ?? this.meshName,
+        nodes: nodes ?? this.nodes,
+        log: log ?? this.log,
+        metrics: metrics ?? this.metrics,
+        bench: bench ?? this.bench,
+        error: clearError ? null : (error ?? this.error),
+        advertising: advertising ?? this.advertising,
+      );
+}
+
+/// QR / manual join payload. `token` is reserved for Day 4 pairing.
+class InvitePayload {
+  const InvitePayload(
+      {required this.meshId,
+      required this.host,
+      required this.port,
+      required this.name,
+      this.token});
+  final String meshId, host, name;
+  final int port;
+  final String? token;
+}
+
+String encodeInvite(InvitePayload p) => jsonEncode({
+      'v': 1,
+      'meshId': p.meshId,
+      'host': p.host,
+      'port': p.port,
+      'name': p.name,
+      'token': p.token,
+    });
+
+/// Parses a scanned code; null when it is not a DeviceMesh invite.
+InvitePayload? decodeInvite(String raw) {
+  try {
+    final j = jsonDecode(raw);
+    if (j is! Map || j['v'] != 1) return null;
+    final host = j['host'];
+    final port = j['port'];
+    if (host is! String || host.isEmpty || port is! int) return null;
+    return InvitePayload(
+      meshId: '${j['meshId'] ?? ''}',
+      host: host,
+      port: port,
+      name: '${j['name'] ?? 'Mesh'}',
+      token: j['token'] as String?,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// A mesh found on the network or via QR.
+class MeshTarget {
+  const MeshTarget(
+      {required this.meshId, required this.host, required this.port, required this.name});
+  final String meshId, host, name;
+  final int port;
+  Uri get uri => Uri(scheme: 'ws', host: host, port: port);
+}
+
+/// Mutable bus the topology painter reads each frame.
+enum PacketKind { assign, complete, requeue }
+
+class TopoPacket {
+  const TopoPacket(this.nodeId, this.kind, this.startMs);
+  final String nodeId;
+  final PacketKind kind;
+  final int startMs;
+}
+
+class PacketBus {
+  final List<TopoPacket> _p = [];
+  final Map<String, int> _last = {};
+
+  List<TopoPacket> get packets => _p;
+
+  void add(String nodeId, PacketKind kind, int nowMs, {bool force = false}) {
+    final key = '$nodeId/${kind.name}';
+    final prev = _last[key];
+    if (!force && prev != null && nowMs - prev < 70) return;
+    _last[key] = nowMs;
+    _p.add(TopoPacket(nodeId, kind, nowMs));
+    if (_p.length > 80) _p.removeRange(0, _p.length - 80);
+  }
+
+  void prune(int nowMs) => _p.removeWhere((e) => nowMs - e.startMs > 1400);
+}

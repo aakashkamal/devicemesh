@@ -1,0 +1,186 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons/lucide_icons.dart';
+
+import '../services/coordinator_controller.dart';
+import '../services/models.dart';
+import '../theme/tokens.dart';
+import '../theme/typography.dart';
+import '../ui/ui.dart';
+import 'sheets.dart';
+
+class CoordinatorHome extends ConsumerWidget {
+  const CoordinatorHome(
+      {super.key,
+      required this.onBench,
+      required this.onVision,
+      required this.onSound});
+  final VoidCallback onBench, onVision, onSound;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(coordinatorProvider);
+    final top = MediaQuery.paddingOf(context).top;
+    final h = MediaQuery.sizeOf(context).height;
+    final heroH = (h * 0.36).clamp(280.0, 400.0);
+    final m = s.metrics;
+    final live = s.online;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 8, Sp.screen, 160),
+      children: [
+        Row(children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(color: C.ink, shape: BoxShape.circle),
+            alignment: Alignment.center,
+            child: TabularNumber(
+                value: s.online,
+                style: T.title18(Colors.white).copyWith(fontFamily: 'InterTight')),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Mesh · ${s.meshName}',
+                      style: T.title18(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  Text(
+                      s.phase == CoordPhase.error
+                          ? 'Not running'
+                          : 'Coordinating · port ${s.port}',
+                      style: T.tabular(T.caption())),
+                ]),
+          ),
+          IconCircleButton(
+              icon: LucideIcons.bell,
+              label: 'Activity',
+              onTap: () => showEventLogSheet(context, s.log)),
+          const SizedBox(width: 8),
+          IconCircleButton(
+              icon: LucideIcons.qrCode,
+              label: 'Invite a phone',
+              onTap: () => showInviteSheet(context, s)),
+        ]),
+        const SizedBox(height: Sp.s16),
+        if (s.phase == CoordPhase.error) ...[
+          ErrorState(
+              message: s.error ?? 'The mesh could not start.',
+              onRetry: () => ref.read(coordinatorProvider.notifier).start()),
+          const SizedBox(height: Sp.s12),
+        ],
+        Entrance(
+          child: GlassSurface(
+            height: heroH,
+            child: Stack(children: [
+              Positioned.fill(
+                child: TopologyView(
+                  nodes: s.nodes,
+                  coordinatorLabel: 'You',
+                  onTapNode: (n) => showNodeSheet(context, n),
+                ),
+              ),
+              if (s.nodes.isEmpty)
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: 20,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('Waiting for phones', style: T.title18()),
+                    const SizedBox(height: 2),
+                    Text('Show the code to join', style: T.caption()),
+                    const SizedBox(height: 12),
+                    MeshButton(
+                        label: 'Show the code',
+                        icon: LucideIcons.qrCode,
+                        height: 44,
+                        onTap: () => showInviteSheet(context, s)),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+        const SizedBox(height: Sp.s12),
+        Entrance(
+          index: 1,
+          child: Pressable(
+            onTap: onBench,
+            semanticLabel: 'Open benchmark',
+            child: GlassSurface(
+              radius: R.pill,
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Row(children: [
+                StatusDot(color: live > 0 ? C.ok : C.ink3, size: 7, pulse: live > 0),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                      '${s.online} ${s.online == 1 ? 'node' : 'nodes'} · ${m.throughput.round()}/s · p95 ${m.p95} ms',
+                      style: T.tabular(T.label15()),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+                kChevron,
+              ]),
+            ),
+          ),
+        ),
+        const SizedBox(height: Sp.s12),
+        _grid(context, [
+          MeshTile(
+            index: 2,
+            accent: live > 0,
+            icon: LucideIcons.smartphone,
+            title: 'Nodes',
+            caption: '$live online · ${s.offline} offline',
+            control: Icon(LucideIcons.arrowUpRight,
+                size: 20, color: live > 0 ? C.limeInk : C.ink),
+            onTap: () => showNodesSheet(context, s.nodes),
+          ),
+          MeshTile(
+            index: 3,
+            icon: LucideIcons.camera,
+            title: 'Vision',
+            caption: 'Day 3',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: onVision,
+          ),
+          MeshTile(
+            index: 4,
+            icon: LucideIcons.mic,
+            title: 'Sound',
+            caption: 'Day 3',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: onSound,
+          ),
+          MeshTile(
+            index: 5,
+            icon: LucideIcons.lock,
+            title: 'Security',
+            caption: 'Open · pairing next',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: () => showSecuritySheet(context),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  Widget _grid(BuildContext context, List<Widget> t) => Column(children: [
+        IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: t[0]),
+          const SizedBox(width: Sp.s12),
+          Expanded(child: t[1]),
+        ])),
+        const SizedBox(height: Sp.s12),
+        IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(child: t[2]),
+          const SizedBox(width: Sp.s12),
+          Expanded(child: t[3]),
+        ])),
+      ]);
+}
