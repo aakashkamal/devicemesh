@@ -33,7 +33,7 @@ The accent appears at most on ONE tile per screen + data marks. Status colors on
 ## Shape & spacing
 - 4pt grid; spacing 4 · 8 · 12 · 16 · 20 · 24 · 32. Screen padding 20.
 - Radius: tile 28, sheet 32 (top), small control 16, pill 999.
-- Tile anatomy (from the reference): round 40px icon badge top-left (white glass or ink on coffee), control (toggle / chevron) top-right, title + caption bottom-left. Min tile height 148.
+- Tile anatomy (from the reference): round 40px icon badge top-left (white glass; crema with roast icon on the accent tile), control (toggle / chevron) top-right, title + caption bottom-left. Min tile height 148.
 - Pill chips: height 32, glass, Inter 500 13.
 - Icon buttons: 44px circles, glass.
 - Dock: floating pill, 20 from bottom, glass, 4 circular 52px buttons; active = ink fill + white icon, others glass + ink icon. Icons: Lucide-style 1.75px stroke (use `lucide_icons` package), never filled Material icons.
