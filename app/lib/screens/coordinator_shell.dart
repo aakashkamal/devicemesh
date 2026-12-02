@@ -1,5 +1,7 @@
 import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
+
+import '../services/app_background.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../theme/tokens.dart';
@@ -52,9 +54,17 @@ class _CoordinatorShellState extends State<CoordinatorShell> {
             _ => const SettingsScreen(key: ValueKey(3)),
           };
     return PopScope(
-      canPop: _tab == 0 && !_sound,
+      // Never let Back finish the activity: that would stop the mesh.
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _sound ? setState(() => _sound = false) : _go(0);
+        if (didPop) return;
+        if (_sound) {
+          setState(() => _sound = false);
+        } else if (_tab != 0) {
+          _go(0);
+        } else {
+          moveAppToBackground();
+        }
       },
       child: MeshScaffold(
         child: Stack(children: [

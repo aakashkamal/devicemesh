@@ -3,6 +3,8 @@ import 'dart:async';
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
+
+import 'services/app_background.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mesh_core/mesh_core.dart';
@@ -95,8 +97,10 @@ class _DeviceMeshAppState extends ConsumerState<DeviceMeshApp> {
       debugShowCheckedModeBanner: false,
       theme: buildAppTheme(),
       home: PopScope(
-        canPop: route == AppRoute.role || route == AppRoute.coordinator,
+        // Coordinator/worker keep running in the background on Back.
+        canPop: route == AppRoute.role,
         onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && route == AppRoute.worker) moveAppToBackground();
           if (!didPop && route == AppRoute.join) {
             ref.read(joinProvider.notifier).end();
             ref.read(appRouteProvider.notifier).go(AppRoute.role);
