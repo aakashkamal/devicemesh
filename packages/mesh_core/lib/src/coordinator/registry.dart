@@ -29,6 +29,10 @@ class NodeRecord {
   /// Last time anything was heard from the node.
   DateTime lastSeen;
 
+  /// The coordinator's cumulative own-stall time when [lastSeen] was set.
+  /// Silence is judged net of stalls since then (see Coordinator).
+  Duration stallMark = Duration.zero;
+
   /// Smoothed round-trip time in ms (EWMA, alpha 0.3); 0 until measured.
   double rttMs = 0;
 

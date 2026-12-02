@@ -116,6 +116,27 @@ void main() {
     expect(coord.nodes.firstWhere((n) => n.id == 'a').status, NodeStatus.alive);
   });
 
+  test('coordinator stall does not mark healthy workers dead', () async {
+    await boot();
+    await join('a');
+    await join('b');
+    await waitFor(() => aliveCount(coord) == 2);
+    final dead = <NodeDead>[];
+    coord.events.listen((e) {
+      if (e is NodeDead) dead.add(e);
+    });
+    // Freeze this isolate (coordinator included) for twice the death
+    // threshold, like a phone CPU spike. No socket can be read meanwhile.
+    final stall = fastConfig.deadAfter * 2;
+    final until = DateTime.now().add(stall);
+    while (DateTime.now().isBefore(until)) {}
+    // Give timers and queued heartbeats several rounds to run.
+    await Future<void>.delayed(fastConfig.heartbeatInterval * 5);
+    expect(dead, isEmpty);
+    expect(aliveCount(coord), 2);
+    expect(coord.stalledTotal, greaterThan(stall ~/ 2));
+  });
+
   test('consent.compute=false gets no assignments', () async {
     await boot();
     await join('a', consent: const Consent(compute: false));

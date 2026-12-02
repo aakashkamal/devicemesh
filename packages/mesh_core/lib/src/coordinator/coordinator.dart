@@ -154,6 +154,15 @@ class MeshCoordinator {
   final _chunks = <String, Chunk>{};
   final _holder = <String, String>{};
   final _assignedAt = <String, DateTime>{};
+  final _assignedStall = <String, Duration>{};
+
+  /// Total time this coordinator's own event loop was stalled (monitor ticks
+  /// that fired late). A busy coordinator can't read sockets while stalled, so
+  /// that time must not count as a node's silence; otherwise a CPU hiccup on
+  /// the coordinator marks healthy phones dead.
+  Duration _stalled = Duration.zero;
+  DateTime? _lastMonitor;
+  Duration _monInterval = const Duration(milliseconds: 250);
   final _jobs = <String, _Job>{};
   final _chunkJob = <String, _Job>{};
   HttpServer? _server;
@@ -267,6 +276,8 @@ class MeshCoordinator {
     server.listen(handleRequest, onError: (Object e) => _log?.call('server: $e'));
     _hbTimer = Timer.periodic(config.heartbeatInterval, (_) => _heartbeatTick());
     final monMs = (config.heartbeatInterval.inMilliseconds ~/ 4).clamp(5, 250);
+    _monInterval = Duration(milliseconds: monMs);
+    _lastMonitor = _now();
     _monTimer = Timer.periodic(Duration(milliseconds: monMs), (_) => _monitorTick());
     _periodicTimer = Timer.periodic(config.capsInterval, (_) => _periodicTick());
   }
@@ -356,6 +367,7 @@ class MeshCoordinator {
     for (final c in _chunks.values.where((c) => c.streamId == id).toList()) {
       final h = _holder.remove(c.id);
       _assignedAt.remove(c.id);
+      _assignedStall.remove(c.id);
       final n = h == null ? null : _registry[h];
       if (n != null) {
         n.inflight.remove(c.id);
@@ -445,6 +457,7 @@ class MeshCoordinator {
     final assigned = _assignedAt[chunk.id]?.millisecondsSinceEpoch ?? now;
     _holder.remove(chunk.id);
     _assignedAt.remove(chunk.id);
+    _assignedStall.remove(chunk.id);
     node.inflight.remove(chunk.id);
     _chunks.remove(chunk.id);
     final st = _streams[chunk.streamId];
@@ -571,7 +584,9 @@ class MeshCoordinator {
     if (_conns[id] != s.conn) return;
     final node = _registry[id];
     if (node == null) return;
-    node.lastSeen = _now();
+    node
+      ..lastSeen = _now()
+      ..stallMark = _stalled;
     switch (env.type) {
       case MessageType.heartbeatAck:
         final ts = env.payload['ts'];
@@ -698,13 +713,15 @@ class MeshCoordinator {
       old.close(1000);
     }
     if (node == null) {
-      node = NodeRecord(id: id, caps: caps, consent: consent, lastSeen: now);
+      node = NodeRecord(id: id, caps: caps, consent: consent, lastSeen: now)
+        ..stallMark = _stalled;
       _registry.put(node);
     } else {
       node
         ..caps = caps
         ..consent = consent
         ..lastSeen = now
+        ..stallMark = _stalled
         ..joinedAt = now;
     }
     node
@@ -825,17 +842,32 @@ class MeshCoordinator {
     }
   }
 
+  /// How long [n] has really been silent: wall time since it was last heard,
+  /// minus time this coordinator's own loop was stalled meanwhile.
+  Duration silenceOf(NodeRecord n, [DateTime? at]) =>
+      (at ?? _now()).difference(n.lastSeen) - (_stalled - n.stallMark);
+
+  /// Total coordinator stall time observed so far.
+  Duration get stalledTotal => _stalled;
+
   void _monitorTick() {
     final now = _now();
+    final last = _lastMonitor;
+    _lastMonitor = now;
+    if (last != null) {
+      final late = now.difference(last) - _monInterval;
+      if (late > Duration.zero) _stalled += late;
+    }
     for (final n in _registry.alive) {
       if (n.isLocal) continue;
-      if (now.difference(n.lastSeen) > config.deadAfter) {
+      if (silenceOf(n, now) > config.deadAfter) {
         _conns.remove(n.id)?.close(1001);
         _markDead(n, 'heartbeat');
       }
     }
     for (final e in _assignedAt.entries.toList()) {
-      if (now.difference(e.value) > config.chunkTimeout) {
+      final stalledSince = _stalled - (_assignedStall[e.key] ?? _stalled);
+      if (now.difference(e.value) - stalledSince > config.chunkTimeout) {
         final chunk = _chunks[e.key];
         final node = _holder[e.key] == null ? null : _registry[_holder[e.key]!];
         if (chunk != null && node != null) {
@@ -873,6 +905,7 @@ class MeshCoordinator {
     from.inflight.remove(chunk.id);
     _holder.remove(chunk.id);
     _assignedAt.remove(chunk.id);
+    _assignedStall.remove(chunk.id);
     if (reason == 'dead') {
       for (final f in metrics.failovers.reversed) {
         if (f.nodeId == from.id) {
@@ -905,6 +938,7 @@ class MeshCoordinator {
       n.inflight.add(c.id);
       _holder[c.id] = n.id;
       _assignedAt[c.id] = now;
+      _assignedStall[c.id] = _stalled;
       if (n.isLocal) {
         _dispatchLocal(c, n);
         _emit(ChunkAssigned(c.id, n.id));
@@ -999,6 +1033,7 @@ class MeshCoordinator {
     // Release the chunk wherever it currently lives.
     final holder = _holder.remove(chunk.id);
     _assignedAt.remove(chunk.id);
+    _assignedStall.remove(chunk.id);
     node.inflight.remove(chunk.id);
     if (holder != null && holder != node.id) {
       final other = _registry[holder];
