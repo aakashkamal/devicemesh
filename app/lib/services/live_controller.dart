@@ -100,6 +100,7 @@ abstract class LiveController extends Notifier<LiveState> {
   final _hist = <(int, String)>[];
   final _seen = <String, int>{};
   bool _converting = false;
+  int _lastSeq = -1;
 
   @override
   LiveState build() {
@@ -118,6 +119,7 @@ abstract class LiveController extends Notifier<LiveState> {
           sensorNodeId: nodeId, sensor: sensor, processKind: kind, params: params);
       state = state.copyWith(starting: false, running: true);
       _hist.clear();
+      _lastSeq = -1;
       _sub = s.results.listen(_onResult);
       _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _poll(s));
       s.closed.then((reason) {
@@ -157,6 +159,10 @@ abstract class LiveController extends Notifier<LiveState> {
 
   void _onResult(LiveResult r) {
     _hist.add((DateTime.now().millisecondsSinceEpoch, r.nodeId));
+    // Nodes finish out of order; a late result for an older frame must not
+    // overwrite a newer one on screen.
+    if (r.seq <= _lastSeq) return;
+    _lastSeq = r.seq;
     handle(r);
   }
 
@@ -172,16 +178,24 @@ abstract class LiveController extends Notifier<LiveState> {
     }
   }
 
-  Future<void> showFrame(LiveResult r, int w, int h, int rot) async {
+  /// Converts [r]'s frame and publishes it together with [patch], so boxes
+  /// are never drawn over a different frame. Skips if a conversion is busy.
+  Future<void> showFrame(LiveResult r, int w, int h, int rot,
+      {LiveState Function(LiveState s)? patch}) async {
     final d = r.frame ?? r.data;
-    if (d == null || _converting) return;
+    if (d == null) {
+      if (patch != null) state = patch(state);
+      return;
+    }
+    if (_converting) return;
     _converting = true;
     try {
       final (uw, uh) = uprightSize(w, h, rot);
       final rgba = await compute(_nv21ToRgbaArgs, <Object>[d, w, h, rot]);
       final im = await _decode(rgba, uw, uh);
       final old = state.frame;
-      state = state.copyWith(frame: im);
+      final next = state.copyWith(frame: im);
+      state = patch == null ? next : patch(next);
       Future.delayed(const Duration(milliseconds: 200), () => old?.dispose());
     } catch (_) {} finally {
       _converting = false;
@@ -212,13 +226,15 @@ class VisionController extends LiveController {
         Detection('${o['label']}', (o['score'] as num).toDouble(),
             [for (final v in o['box'] as List) (v as num).toDouble()])
     ];
-    state = state.copyWith(detections: det, computedBy: r.nodeId);
     for (final d in det) {
       announce('v:${d.label}', '${d.label} appeared', r.nodeId);
     }
+    LiveState patch(LiveState s) => s.copyWith(detections: det, computedBy: r.nodeId);
     final w = (r.output['w'] as num?)?.toInt(), h = (r.output['h'] as num?)?.toInt();
     if (w != null && h != null) {
-      showFrame(r, w, h, (r.output['rotation'] as num?)?.toInt() ?? 0);
+      showFrame(r, w, h, (r.output['rotation'] as num?)?.toInt() ?? 0, patch: patch);
+    } else {
+      state = patch(state);
     }
   }
 }
