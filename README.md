@@ -179,4 +179,4 @@ Claude Code (Anthropic) was used as a coding assistant. The participant designed
 
 ## License
 
-No project license file has been chosen yet; all rights reserved by the authors until one is added. Third-party components keep their own licenses (Apache-2.0 models, OFL fonts, pub.dev packages under their respective licenses).
+MIT, see [LICENSE](LICENSE). Third-party components keep their own licenses: the EfficientDet-Lite0 and YAMNet models are Apache-2.0 (`app/assets/models/README.md`), the Inter fonts are SIL OFL 1.1 (`app/assets/fonts/OFL.txt`), and pub.dev packages are under their respective licenses.

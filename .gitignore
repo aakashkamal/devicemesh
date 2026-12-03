@@ -24,3 +24,16 @@ captures/
 .DS_Store
 # Bench output
 bench/out/*.csv
+# Secrets and signing (never commit)
+.env
+.env.*
+*.jks
+*.p12
+*.p8
+*.pem
+*.mobileprovision
+key.properties
+google-services.json
+GoogleService-Info.plist
+# Local tool settings
+.claude/
