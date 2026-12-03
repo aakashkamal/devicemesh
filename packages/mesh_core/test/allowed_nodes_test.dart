@@ -51,4 +51,25 @@ void main() {
     expect(r.lost, 0);
     expect(r.perNodeCounts['c'] ?? 0, 0);
   });
+
+  test('only allowed node dies and never returns: cancelJob ends the run', () async {
+    final a = await join('a', delay: const Duration(milliseconds: 30));
+    await join('b');
+    await waitFor(() => aliveCount(coord) == 2);
+    final f = coord.submitJob('sim', inputs(40), allowedNodes: {'a'});
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    a.simulateCrash();
+    await waitFor(() => aliveCount(coord) == 1);
+    expect(coord.activeJobIds, hasLength(1));
+    expect(coord.cancelJob(coord.activeJobIds.single), isTrue);
+    final r = await f.timeout(const Duration(seconds: 2));
+    expect(r.completed, lessThan(40));
+    expect(r.lost, 40 - r.completed);
+    expect(r.perNodeCounts['b'] ?? 0, 0);
+    expect(coord.activeJobIds, isEmpty);
+    expect(coord.cancelJob('nope'), isFalse);
+    // The mesh still runs new work afterwards.
+    final r2 = await coord.submitJob('sim', inputs(10));
+    expect(r2.lost, 0);
+  });
 }

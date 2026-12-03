@@ -68,6 +68,32 @@ void main() {
     }
   });
 
+  test('worker sends nothing in plaintext while the secure handshake runs', () async {
+    await boot();
+    // A 5 ms caps timer fires many times while keys are being derived; any
+    // plaintext send in that window would be rejected as a bad frame.
+    final fast = MeshConfig(
+      heartbeatInterval: fastConfig.heartbeatInterval,
+      missedBeatsForDead: fastConfig.missedBeatsForDead,
+      capsInterval: const Duration(milliseconds: 5),
+      chunkTimeout: fastConfig.chunkTimeout,
+      maxInflightPerNode: fastConfig.maxInflightPerNode,
+      reconnectBackoffMin: fastConfig.reconnectBackoffMin,
+      reconnectBackoffMax: fastConfig.reconnectBackoffMax,
+    );
+    for (final id in ['p', 'q', 'r']) {
+      final w = mk(id, config: fast);
+      w.setConsent(const Consent(camera: true));
+      await w.connectInvite(invite);
+      w.setConsent(const Consent(camera: true, mic: true));
+    }
+    await waitFor(() => aliveCount(coord) == 3);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(coord.securityStats.badFrames, 0);
+    // A consent change made mid-handshake still reaches the coordinator.
+    await waitFor(() => coord.nodes.every((n) => n.consent.mic));
+  });
+
   test('manual join with host+port+code (no QR key) pairs and works', () async {
     await boot();
     final resolved = await PairingInvite.resolve(
@@ -252,4 +278,37 @@ void main() {
       expect(coord.securityStats.encryptFrames > 0, enc);
     });
   }
+
+  test('unpaired peer sending a huge frame is cut off before it is buffered', () async {
+    await boot();
+    final ws = await WebSocket.connect('ws://127.0.0.1:${coord.port}');
+    final closed = ws.done;
+    ws.listen((_) {}, onError: (_) {});
+    try {
+      ws.add('{"type":"hello","payload":"${'A' * (8 * 1024 * 1024)}"}');
+    } catch (_) {}
+    await closed.timeout(const Duration(seconds: 5));
+    // A real phone still pairs afterwards.
+    final w = mk('ok');
+    await w.connectInvite(invite);
+    await waitFor(() => aliveCount(coord) == 1);
+  });
+
+  test('unpaired connections are capped; paired phones still join', () async {
+    await boot();
+    final idle = <WebSocket>[];
+    for (var i = 0; i < MeshCoordinator.maxUnauthenticated; i++) {
+      idle.add(await WebSocket.connect('ws://127.0.0.1:${coord.port}'));
+    }
+    await expectLater(
+        WebSocket.connect('ws://127.0.0.1:${coord.port}'), throwsA(isA<WebSocketException>()));
+    // Slots free up once the 5 s HELLO timeout closes the idle sockets.
+    await Future<void>.delayed(const Duration(seconds: 6));
+    final w = mk('late');
+    await w.connectInvite(invite);
+    await waitFor(() => aliveCount(coord) == 1);
+    for (final s in idle) {
+      await s.close();
+    }
+  });
 }

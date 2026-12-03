@@ -4,6 +4,8 @@ import 'package:lucide_icons/lucide_icons.dart';
 
 import '../services/coordinator_controller.dart';
 import '../services/models.dart';
+import '../services/providers.dart';
+import '../services/worker_controller.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../ui/ui.dart';
@@ -65,6 +67,10 @@ class CoordinatorHome extends ConsumerWidget {
               onTap: () => showInviteSheet(context)),
         ]),
         const SizedBox(height: Sp.s16),
+        if (s.takenOverBy != null) ...[
+          _TakenOver(target: s.takenOverBy!),
+          const SizedBox(height: Sp.s12),
+        ],
         if (s.phase == CoordPhase.error) ...[
           ErrorState(
               message: s.error ?? 'The mesh could not start.',
@@ -185,4 +191,66 @@ class CoordinatorHome extends ConsumerWidget {
           Expanded(child: t[3]),
         ])),
       ]);
+}
+
+/// Shown when another phone took over this mesh while this one was away.
+class _TakenOver extends ConsumerStatefulWidget {
+  const _TakenOver({required this.target});
+  final MeshTarget target;
+  @override
+  ConsumerState<_TakenOver> createState() => _TakenOverState();
+}
+
+class _TakenOverState extends ConsumerState<_TakenOver> {
+  bool _busy = false;
+
+  Future<void> _join() async {
+    // Read every notifier up front: stopping the coordinator removes this
+    // banner, so `ref` is unusable after the first await.
+    final ctl = ref.read(coordinatorProvider.notifier);
+    final worker = ref.read(workerProvider.notifier);
+    final route = ref.read(appRouteProvider.notifier);
+    final rejoinErr = ref.read(rejoinErrorProvider.notifier);
+    final inv = ctl.successorInvite();
+    if (inv == null) return;
+    setState(() => _busy = true);
+    await ctl.stop();
+    route.go(AppRoute.worker); // shows "Connecting" while the join runs
+    final err = await worker.joinInvite(inv);
+    if (err != null) {
+      rejoinErr.state = err;
+      route.go(AppRoute.role);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      liveRegion: true,
+      child: GlassSurface(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(LucideIcons.arrowLeftRight, size: 18, color: C.ink),
+            const SizedBox(width: 8),
+            Expanded(
+                child: Text('${widget.target.name} took over this mesh',
+                    style: T.label15(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis)),
+          ]),
+          const SizedBox(height: 4),
+          Text('The phones moved to it while this one was offline. Join it to add this phone back.',
+              style: T.caption()),
+          const SizedBox(height: 12),
+          MeshButton(
+              label: _busy ? 'Joining…' : 'Join ${widget.target.name}',
+              icon: LucideIcons.logIn,
+              height: 44,
+              expand: true,
+              onTap: _busy ? null : _join),
+        ]),
+      ),
+    );
+  }
 }

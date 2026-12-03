@@ -457,6 +457,11 @@ class BenchController extends Notifier<BenchViewState> {
               })
           ],
           allowedNodes: ids);
+      if (_cancelled) {
+        // A cancelled run is not a measurement: keep it out of the history.
+        state = state.copyWith(running: false, error: 'Run cancelled.');
+        return null;
+      }
       final be = _battery(c, ids);
       var objects = 0;
       for (final r in report.results) {
@@ -503,8 +508,21 @@ class BenchController extends Notifier<BenchViewState> {
 
   JobReport? _lastReport;
 
+  bool _cancelled = false;
+
+  /// Stops the running benchmark (e.g. its only phone went away for good).
+  void cancelRun() {
+    final c = _cc.coordinator;
+    if (c == null || !state.running) return;
+    _cancelled = true;
+    for (final id in c.activeJobIds.toList()) {
+      c.cancelJob(id);
+    }
+  }
+
   Future<void> runDetection() async {
     if (state.busy || state.dataset == null) return;
+    _cancelled = false;
     final avail = computeNodes();
     final ids = {...(state.selected ?? avail.toSet())}..removeWhere((i) => !avail.contains(i));
     if (ids.isEmpty) {
@@ -518,6 +536,7 @@ class BenchController extends Notifier<BenchViewState> {
     if (state.busy || state.dataset == null) return;
     final order = computeNodes();
     if (order.isEmpty) return;
+    _cancelled = false;
     final frames = await _frames(state.dataset!);
     for (var k = 1; k <= order.length; k++) {
       state = state.copyWith(scalingStep: '$k of ${order.length}');

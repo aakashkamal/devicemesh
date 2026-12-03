@@ -302,6 +302,13 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
           const SizedBox(height: Sp.s12),
           Entrance(child: _live(v, cs, name)),
           const SizedBox(height: Sp.s12),
+          if (!cs.canCompute)
+            const Padding(
+              padding: EdgeInsets.only(bottom: Sp.s12),
+              child: ErrorState(
+                  message:
+                      'No phone is allowed to compute, so nothing will be analysed. Turn on Compute on a phone, or “This phone also computes” in Settings.'),
+            ),
           if (v.stopReason != null && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),
@@ -358,9 +365,11 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
               : Stack(fit: StackFit.expand, children: [
                   CustomPaint(painter: _FramePainter(v.frame, v.detections)),
                   if (v.computedBy != null)
+                    // Bottom-left: detection labels sit above their boxes, so
+                    // the top edge is where they collide.
                     Positioned(
                         left: 10,
-                        top: 10,
+                        bottom: 10,
                         child: _NodeTag(name: name(v.computedBy!), id: v.computedBy!)),
                 ]),
         ),
@@ -443,6 +452,13 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
             ]),
           ),
           const SizedBox(height: Sp.s12),
+          if (!cs.canCompute)
+            const Padding(
+              padding: EdgeInsets.only(bottom: Sp.s12),
+              child: ErrorState(
+                  message:
+                      'No phone is allowed to compute, so nothing will be analysed. Turn on Compute on a phone, or “This phone also computes” in Settings.'),
+            ),
           if (v.stopReason != null && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),

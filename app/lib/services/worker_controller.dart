@@ -13,9 +13,11 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../sensors/camera_source.dart';
 import '../sensors/mic_source.dart';
 import 'device_profile.dart';
+import 'coordinator_controller.dart';
 import 'ml_provider.dart';
 import 'models.dart';
 import 'nsd_discovery.dart';
+import 'providers.dart';
 
 enum CameraPerm { unknown, granted, denied }
 
@@ -265,7 +267,7 @@ class WorkerController extends Notifier<WorkerState> {
     await prefs.setString('identity', jsonEncode(await id.toJson()));
     final ml = ref.read(mlServiceProvider);
     await ml.load();
-    final w = MeshWorker(profile.nodeId, const MeshConfig(enableFailover: true),
+    final w = MeshWorker(profile.nodeId, const MeshConfig(enableFailover: true, standbyPort: 47800),
         capsProvider: ctl.buildCaps,
         identity: id,
         logger: kDebugMode ? (m) => debugPrint('DM_W $m') : null);
@@ -328,6 +330,14 @@ class WorkerController extends Notifier<WorkerState> {
     switch (e.type) {
       case WorkerEventType.connected:
         state = state.copyWith(status: WorkerStatus.idle);
+        // After a takeover the worker is on a new coordinator; keep "Rejoin"
+        // pointing at it.
+        final inv = _w?.invite;
+        if (inv != null && (inv.host != _last?.host || inv.port != _last?.port)) {
+          _last = inv;
+          unawaited(SharedPreferences.getInstance()
+              .then((p) => p.setString('lastInvite', inv.toUri().toString())));
+        }
       case WorkerEventType.disconnected:
         _running = 0;
         if (state.status != WorkerStatus.rejected) {
@@ -357,9 +367,25 @@ class WorkerController extends Notifier<WorkerState> {
       case WorkerEventType.failoverStarted:
         state = state.copyWith(status: WorkerStatus.coordinatorLost);
       case WorkerEventType.promotedToCoordinator:
-        // Gap: the promoted MeshCoordinator is not wired to the coordinator UI.
-        state = state.copyWith(status: WorkerStatus.coordinatorLost);
+        // This phone now runs the mesh: hand the live coordinator to the
+        // coordinator UI and switch screens. The worker has already halted.
+        final c = e.coordinator;
+        if (c != null) unawaited(_takeOver(c));
     }
+  }
+
+  Future<void> _takeOver(MeshCoordinator c) async {
+    _capsTimer?.cancel();
+    _rttTimer?.cancel();
+    _idleTimer?.cancel();
+    await _sub?.cancel();
+    _sub = null;
+    _w = null; // halted by the promotion; leave() would only send LEAVE
+    _running = 0;
+    _startedAt.clear();
+    state = const WorkerState();
+    await ref.read(coordinatorProvider.notifier).adopt(c);
+    ref.read(appRouteProvider.notifier).go(AppRoute.coordinator);
   }
 
   Future<void> setConsent(Consent c) async {

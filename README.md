@@ -22,7 +22,7 @@ A drawer of old phones holds a lot of idle compute, sensors and radios, but each
 | Capability exchange | Workers send `CAPS` (cores, CPU bench score, RAM, battery, charging, camera, mic, models) in `HELLO` and every 10 s | `packages/mesh_core/lib/src/model/capabilities.dart`, `worker/worker.dart`, `app/lib/services/device_profile.dart` |
 | Workload distribution | Scoring scheduler: bench x battery factor / (inflight+1) / RTT, consent- and model-aware | `packages/mesh_core/lib/src/coordinator/scheduler.dart` |
 | Distributed execution | Workers run registered handlers (`sim`, `noop`, `detect`, `sound`); sensors stream via `SENSOR_*` messages | `packages/mesh_core/lib/src/worker/worker.dart`, `app/lib/ml/models.dart`, `app/lib/sensors/` |
-| Device failure handling | 1 s heartbeats, dead after 3 missed, in-flight chunks requeued, chunk timeout 15 s, worker auto-reconnect with backoff | `packages/mesh_core/lib/src/coordinator/coordinator.dart`, `config.dart` |
+| Device failure handling | 1 s heartbeats, dead after 3 missed, in-flight chunks requeued, chunk timeout 15 s, worker auto-reconnect with backoff; if the coordinator itself goes silent, the surviving phone with the lowest node id takes over and the others rejoin it | `packages/mesh_core/lib/src/coordinator/coordinator.dart`, `config.dart` |
 | Result aggregation | Idempotent per-chunk aggregator, ordered results, latency percentiles, CSV | `packages/mesh_core/lib/src/coordinator/aggregator.dart`, `metrics.dart` |
 | Security controls | X25519 + HKDF + AES-256-GCM, HMAC join-code proof, key pinning, replay guard, code rotation, per-sensor consent on both ends | `packages/mesh_core/lib/src/security/`, `transport/peer_connection.dart`, `app/lib/screens/sheets.dart` (Security sheet) |
 
@@ -83,7 +83,9 @@ A node is eligible if it is alive, below its in-flight cap (default 2), has gran
 - **Key pinning.** After a successful pairing the coordinator pins nodeId to public key; a different key for the same node id is refused.
 - **Code rotation.** Rotating the code (Security sheet) stops it working for new joins; pinned nodes can still reconnect.
 - **Consent.** Camera, microphone and compute are separate toggles on each phone. The worker refuses a sensor it has not consented to, and the coordinator will not schedule work needing a consent the node lacks (enforced on both ends). Changing consent mid-session requeues affected chunks.
-- **Not protected.** Keys are static, so there is no forward secrecy beyond per-session nonces: stealing a phone's stored key plus the code lets an attacker decrypt recorded traffic of sessions where they also captured both nonces. A malicious phone that knows the code can join; it can then see the frames it is given. Traffic metadata (sizes, timing) and NSD adverts are visible on the LAN. The system is LAN-only; there is no internet relay, no cleartext-traffic hardening beyond the app's own encryption (the manifest allows cleartext, and the app can turn encryption off for crypto-overhead measurement in Settings). Debug builds print the invite (including the join code) to logcat.
+- **Unpaired peers are boxed in.** A connection that has not proved the code may send at most 64 KB (counted on the socket, so an oversized frame is cut off before it is buffered) and must send HELLO within 5 s; at most 16 such connections are open at once. Paired keys and join codes are excluded from Android backups.
+- **Red-team test (2026-12-03).** An attacker given only the repo, working on localhost, could not join without the code, read or alter traffic, impersonate a phone or the coordinator, or start a camera/mic without consent. It did find an unauthenticated memory DoS (one 120 MB frame raised coordinator memory by about 485 MB) and no connection limit; both are fixed above and covered by tests (memory now flat under the same attack).
+- **Not protected.** Keys are static, so there is no forward secrecy beyond per-session nonces: stealing a phone's stored key plus the code lets an attacker decrypt recorded traffic of sessions where they also captured both nonces. A malicious phone that knows the code can join; it can then see the frames it is given. Traffic metadata (sizes, timing) is visible on the LAN, and so is the coordinator's Nearby advert: the phone's display name (its model unless you rename it, so don't use your own name if that matters), a random per-install node id, the mesh id and the coordinator's public key; `GET /mesh` returns the mesh id and public key, which manual join needs. Anyone on the Wi-Fi can still flood the phones with traffic, as on any LAN. Keys are stored in app-private preferences (not the Android Keystore or iOS Keychain), and on iOS they are included in device backups. The system is LAN-only; there is no internet relay, no cleartext-traffic hardening beyond the app's own encryption (the manifest allows cleartext, and the app can turn encryption off for crypto-overhead measurement in Settings). Debug builds print the invite (including the join code) to logcat.
 
 ## Consent and privacy
 
@@ -91,7 +93,7 @@ Nothing leaves the LAN and nothing is stored on a server. Camera frames and audi
 
 ## Build and run
 
-Prerequisites: Flutter (Dart SDK ^3.11.4), Android SDK, JDK 17, one or more Android 8+ (minSdk 26) phones or emulators.
+Prerequisites: Flutter (Dart SDK ^3.11.4). Android: Android SDK, JDK 17, Android 8+ (minSdk 26) phones or emulators. iOS: Xcode and CocoaPods, iOS 15.5+ (the simulator build is arm64-only, so an Apple-silicon Mac). Android and iOS phones can join the same mesh.
 
 ```
 cd app
@@ -99,7 +101,10 @@ flutter pub get
 flutter run                          # debug on a connected device
 flutter build apk --release          # universal release APK
 tools/build_release.sh               # check.sh + split-per-ABI + universal
+flutter build ios --simulator        # iOS Simulator build (no signing needed)
 ```
+
+On iOS, a real iPhone needs your own Apple signing team set in Xcode (`ios/Runner.xcworkspace`). iOS suspends apps in the background, so keep DeviceMesh in the foreground on iPhones while they are in a mesh.
 
 ### Joining phones
 
@@ -118,7 +123,7 @@ If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot*
 | On-device smoke test | `tools/e2e_emulators.sh [--vision]` boots three emulators, pairs them over the real app, asserts no handler/fatal errors and saves screenshots |
 | Real phones | `docs/device_test_checklist.md` |
 
-Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. **Needs real phones:** real camera throughput, thermal behaviour, battery-saver and OEM background-kill behaviour, NSD discovery on real Wi-Fi, multi-phone speed-up numbers.
+Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. Verified on iOS Simulators (iOS 26.5): an iPhone coordinating Android emulator workers (pairing, Mesh Vision with TFLite on iOS, a 100-frame benchmark with 0 lost), a second iPhone joining as a worker via Bonjour, and the camera-denied path. The iOS Simulator has no camera, so iPhone camera streaming is untested. **Needs real phones:** real camera throughput, thermal behaviour, battery-saver and OEM background-kill behaviour, NSD discovery on real Wi-Fi, multi-phone speed-up numbers.
 
 ## Measured results
 
@@ -148,10 +153,11 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 
 ## Limitations and future work
 
-- Coordinator failover exists in `mesh_core` and the simulator (`--failover`, `MeshConfig.enableFailover`) but is **not wired into the app UI**; the app keeps it off, so losing the coordinator ends the session (workers keep trying to rejoin).
+- Coordinator takeover is on by default. Verified in `mesh_core` tests, the simulator (`--failover`) and with two iOS Simulators (the worker became coordinator about 5 s after the coordinator app was killed; the returning coordinator showed the takeover banner, joined as a worker, and when the new coordinator was killed in turn it took over again). Not yet verified on physical phones. Work in flight on the old coordinator (a running benchmark or live stream) is not carried over; start it again on the new coordinator. If the old coordinator comes back and starts its mesh again, it sees the new coordinator over Nearby and offers to join it as a worker. A promoted coordinator listens on port 47800 when it is free, so manual joins keep working. A worker's advertised address must be reachable by the others, so Android emulators behind NAT cannot take over for real phones.
+- A benchmark waits for its chosen phones to come back if they all drop out; *Cancel run* stops it, and a cancelled run is not recorded.
 - Live detection is bounded by camera frame rate (default 8 fps, max 30 requested), phone CPU and Wi-Fi; frames beyond capacity are dropped on purpose.
 - All phones must be on the same Wi-Fi (or one's hotspot). No internet relay.
-- Android only (iOS not built or tested).
+- iOS: tested only on the Simulator. A real iPhone's camera stream (NV12 frames converted to NV21 in `camera_source.dart`) and frame orientation still need checking on a device, and iOS stops background apps, so an iPhone worker must stay in the foreground.
 - Static keys, no forward secrecy (see above); no per-user accounts.
 - Models are fixed (detector and audio classifier); custom tasks need new handlers.
 

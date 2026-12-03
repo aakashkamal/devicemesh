@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:battery_plus/battery_plus.dart';
+import 'package:camera/camera.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mesh_core/mesh_core.dart';
@@ -59,11 +60,21 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
       id = const Uuid().v4();
       await prefs.setString('nodeId', id);
     }
-    var model = 'Android phone';
+    var model = Platform.isIOS ? 'iPhone' : 'Android phone';
     try {
-      final a = await DeviceInfoPlugin().androidInfo;
-      model = a.model;
+      if (Platform.isIOS) {
+        final i = await DeviceInfoPlugin().iosInfo;
+        model = i.modelName.isNotEmpty ? i.modelName : i.model;
+      } else {
+        model = (await DeviceInfoPlugin().androidInfo).model;
+      }
     } catch (_) {}
+    try {
+      // iOS simulators (and some tablets) have no camera at all.
+      _hasCamera = (await availableCameras()).isNotEmpty;
+    } catch (_) {
+      _hasCamera = false;
+    }
     final name = prefs.getString('deviceName') ?? model;
     state = state.copyWith(nodeId: id, name: name, model: model, ready: true);
     await rerunBenchmark();
@@ -94,6 +105,8 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
     await prefs.setString('deviceName', n);
   }
 
+  bool _hasCamera = true;
+
   /// Fresh capabilities with live battery.
   Future<Capabilities> buildCaps() async {
     var level = 100;
@@ -101,6 +114,8 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
     try {
       final b = Battery();
       level = await b.batteryLevel;
+      // Simulators report no battery (-1); treat as mains-powered.
+      if (level < 0) level = 100;
       final st = await b.batteryState;
       charging = st == BatteryState.charging || st == BatteryState.full;
     } catch (_) {}
@@ -110,7 +125,7 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
       freeRamMb: 0,
       batteryPct: level,
       charging: charging,
-      hasCamera: true,
+      hasCamera: _hasCamera,
       hasMic: true,
       models: ref.read(mlServiceProvider).models,
       networkType: 'wifi',

@@ -33,6 +33,12 @@ class CoordinatorController extends Notifier<CoordinatorState> {
   final _rejoined = <String>{};
   final _names = <String, String>{};
   String _host = '';
+  StreamSubscription<List<MeshTarget>>? _seen;
+  List<MeshTarget> _visible = const [];
+
+  /// True while running a mesh this phone took over (it is the successor,
+  /// so it never offers to join another coordinator of the same mesh).
+  bool _adopted = false;
 
   @override
   CoordinatorState build() => const CoordinatorState();
@@ -64,15 +70,16 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     sec ??= await CoordinatorSecurity.create();
     _secState = sec;
     await _saveSecurity();
+    _adopted = false;
     state = CoordinatorState(
         phase: CoordPhase.starting, meshId: meshId, meshName: profile.name);
     try {
       final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
       final localOn = prefs.getBool('localCompute') ?? true;
       final encOn = prefs.getBool('encryption') ?? true;
-      // Coordinator failover is verified in mesh_core + the simulator but has
-      // no promoted-coordinator UI yet, so the app keeps it off.
-      const foOn = false;
+      // Workers keep a standby server; if this phone goes silent the
+      // surviving phone with the lowest id takes over (see adopt()).
+      final foOn = prefs.getBool('failover') ?? true;
       final ml = ref.read(mlServiceProvider);
       await ml.load();
       final c = MeshCoordinator(
@@ -102,41 +109,105 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       } catch (_) {
         port = await c.start(port: 0);
       }
-      final ip = await _lanIp();
-      _host = ip ?? '';
-      state = state.copyWith(
-          phase: CoordPhase.running,
-          port: port,
-          ip: ip ?? '',
-          secure: true,
-          localCompute: localOn,
-          encryption: encOn,
-          failover: foOn,
-          clearError: true);
-      _syncInvite();
-      _sub = c.events.listen(_onEvent);
-      _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
-      try {
-        await WakelockPlus.enable();
-      } catch (_) {}
-      final nsd = _nsd = NsdDiscovery();
-      try {
-        await nsd.advertise(
-            NodeAdvert(
-                nodeId: nodeId,
-                meshId: meshId,
-                host: ip ?? '',
-                port: port,
-                role: NodeRole.coordinator),
-            name: profile.name,
-            pub: c.security?.identity.publicKeyB64 ?? '');
-      } catch (_) {
-        state = state.copyWith(advertising: false);
-      }
+      await _run(c, port,
+          localOn: localOn, encOn: encOn, foOn: foOn, name: profile.name);
       _log('Mesh started on port $port', LogKind.info);
     } catch (e) {
       state = state.copyWith(phase: CoordPhase.error, error: 'Could not start the mesh: $e');
     }
+  }
+
+  /// Takes over a coordinator this phone was promoted to after the old
+  /// coordinator went silent. The mesh is already running; this only
+  /// attaches the coordinator UI, invite and discovery advert to it.
+  Future<void> adopt(MeshCoordinator c) async {
+    if (_c != null) await stop();
+    final profile = ref.read(deviceProfileProvider);
+    _c = c;
+    _secState = null; // the promoted identity belongs to this run only
+    _adopted = true;
+    state = CoordinatorState(
+        phase: CoordPhase.starting, meshId: c.meshId, meshName: profile.name);
+    await _run(c, c.port ?? 0,
+        localOn: c.localConsent.compute,
+        encOn: c.config.encryption,
+        foOn: c.config.enableFailover,
+        name: profile.name);
+    _log('Took over as coordinator', LogKind.dead);
+    addScene('Coordinator lost: this phone took over', LogKind.dead);
+  }
+
+  Future<void> _run(MeshCoordinator c, int port,
+      {required bool localOn,
+      required bool encOn,
+      required bool foOn,
+      required String name}) async {
+    final ip = await _lanIp();
+    _host = ip ?? '';
+    state = state.copyWith(
+        phase: CoordPhase.running,
+        port: port,
+        ip: ip ?? '',
+        secure: true,
+        localCompute: localOn,
+        encryption: encOn,
+        failover: foOn,
+        clearError: true);
+    _syncInvite();
+    _sub = c.events.listen(_onEvent);
+    _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
+    try {
+      await WakelockPlus.enable();
+    } catch (_) {}
+    final nsd = _nsd = NsdDiscovery();
+    try {
+      await nsd.advertise(
+          NodeAdvert(
+              nodeId: c.nodeId,
+              meshId: c.meshId,
+              host: ip ?? '',
+              port: port,
+              role: NodeRole.coordinator),
+          name: name,
+          pub: c.security?.identity.publicKeyB64 ?? '');
+    } catch (_) {
+      state = state.copyWith(advertising: false);
+    }
+    // Watch for another phone coordinating this same mesh: if this phone was
+    // away long enough for a worker to take over, offer to join it.
+    _seen = nsd.meshes.listen((m) {
+      _visible = m;
+      _refresh(force: true);
+    });
+    unawaited(nsd.startBrowse());
+  }
+
+  /// The coordinator that replaced this one, if any.
+  MeshTarget? _successor(MeshCoordinator c, int online) {
+    if (_adopted || online > 0) return null;
+    for (final t in _visible) {
+      if (t.meshId == c.meshId &&
+          t.nodeId.isNotEmpty &&
+          t.nodeId != c.nodeId &&
+          t.pub.isNotEmpty) {
+        return t;
+      }
+    }
+    return null;
+  }
+
+  /// Invite for joining the phone that took over (same mesh, same code).
+  PairingInvite? successorInvite() {
+    final t = state.takenOverBy;
+    final c = _c;
+    if (t == null || c == null || c.joinCode == null) return null;
+    return PairingInvite(
+        meshId: t.meshId,
+        host: t.host,
+        port: t.port,
+        name: t.name,
+        coordinatorPub: t.pub,
+        code: c.joinCode!);
   }
 
   Future<String?> _lanIp() async {
@@ -361,8 +432,12 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       for (final e in pins.entries)
         PairedNode(e.key, _names[e.key] ?? 'A phone', _fp(e.value.pub))
     ];
+    final online = nodes.where((n) => !n.isLocal && n.alive).length;
+    final succ = _successor(c, online);
     state = state.copyWith(
         nodes: nodes,
+        takenOverBy: succ,
+        clearTakenOver: succ == null,
         rejected: st.rejectedPeers,
         badFrames: st.badFrames,
         replays: st.replays,
@@ -453,6 +528,9 @@ class CoordinatorController extends Notifier<CoordinatorState> {
   Future<void> stop() async {
     _tick?.cancel();
     await _sub?.cancel();
+    await _seen?.cancel();
+    _seen = null;
+    _visible = const [];
     await _nsd?.stop();
     try {
       await WakelockPlus.disable();
@@ -475,11 +553,18 @@ final coordinatorProvider =
 String? pickLanAddress(List<(String, String)> cands) {
   int rank((String, String) c) {
     final n = c.$1.toLowerCase();
-    if (RegExp(r'^(rmnet|ccmni|pdp|tun|ppp|dummy|v4-)').hasMatch(n)) return 99;
+    // Cellular / VPN / tunnels never reach LAN peers (Android: rmnet, ccmni;
+    // iOS: pdp_ip, utun, ipsec, awdl, llw).
+    if (RegExp(r'^(rmnet|ccmni|pdp|tun|utun|ipsec|awdl|llw|ppp|dummy|v4-)').hasMatch(n)) {
+      return 99;
+    }
     if (n.startsWith('wlan') || n.startsWith('swlan') || n.startsWith('ap') ||
         n.contains('softap')) {
       return 0;
     }
+    // iOS hotspot host is bridge100; ranked below en0 because on a Mac
+    // (simulator) bridgeN is usually a VM network.
+    if (n.startsWith('bridge')) return 2;
     if (n.startsWith('eth') || n.startsWith('en')) return 1;
     return 5;
   }

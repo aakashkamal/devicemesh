@@ -21,6 +21,15 @@ void main() {
     expect(nv21ToRgb(white, 2, 2).sublist(0, 3), [255, 255, 255]);
   });
 
+  test('iOS NV12 with row padding becomes packed NV21', () {
+    // 4x2 frame, Y stride 6 (2 padding bytes), UV stride 6.
+    final y = Uint8List.fromList([1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0]);
+    // One UV row: (Cb,Cr) pairs (10,20) (30,40), then padding.
+    final uv = Uint8List.fromList([10, 20, 30, 40, 0, 0]);
+    expect(nv12ToNv21(y, 6, uv, 6, 4, 2),
+        [1, 2, 3, 4, 5, 6, 7, 8, 20, 10, 40, 30]);
+  });
+
   test('rotation maps pixels clockwise', () {
     // 2x1 RGB: [A][B] rotated 90 cw -> 1x2 column [A] over [B].
     final px = Uint8List.fromList([1, 1, 1, 2, 2, 2]);

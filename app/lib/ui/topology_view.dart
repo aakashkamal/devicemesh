@@ -140,8 +140,7 @@ class _TopologyViewState extends ConsumerState<TopologyView>
   }
 }
 
-double _easeInOutCubic(double t) =>
-    t < .5 ? 4 * t * t * t : 1 - math.pow(-2 * t + 2, 3) / 2;
+double _easeInOutSine(double t) => -(math.cos(math.pi * t) - 1) / 2;
 
 class TopologyPainter extends CustomPainter {
   TopologyPainter({
@@ -174,15 +173,6 @@ class TopologyPainter extends CustomPainter {
       maxLines: 1,
       ellipsis: '…',
     )..layout(maxWidth: 90);
-  }
-
-  Offset _curve(Offset a, Offset b, double t) {
-    final mid = Offset.lerp(a, b, 0.5)!;
-    final d = b - a;
-    final perp = Offset(-d.dy, d.dx) / math.max(d.distance, 1);
-    final ctrl = mid + perp * d.distance * 0.12;
-    final u = 1 - t;
-    return a * (u * u) + ctrl * (2 * u * t) + b * (t * t);
   }
 
   @override
@@ -376,6 +366,11 @@ class TopologyPainter extends CustomPainter {
     }
   }
 
+  /// One trip along an edge, in ms. The demo cycle is 4 trips long, matching
+  /// the 2400 ms breathing of the orbs so motion reads as one rhythm.
+  static const _tripMs = 600;
+  static const _taskR = 4.0, _resultR = 3.0;
+
   void _packets(Canvas canvas, TopoGeometry g, int now) {
     final idx = {for (var i = 0; i < nodes.length; i++) nodes[i].id: i};
     final src = demo ? _demoPackets(now) : bus.packets;
@@ -383,62 +378,71 @@ class TopologyPainter extends CustomPainter {
       final i = idx[pk.nodeId];
       if (i == null) continue;
       final age = now - pk.startMs;
-      if (age < 0 || age > 550) continue;
-      final t = _easeInOutCubic(age / 550);
+      if (age < 0 || age > _tripMs) continue;
+      final t = _easeInOutSine(age / _tripMs);
       final to = g.positions[i];
-      final dist = (to - g.center).distance;
-      final t0 = g.coordR / dist, t1 = 1 - g.workerR / dist;
-      double span(double u) => t0 + (t1 - t0) * u;
+      final d = to - g.center;
+      final len = d.distance;
+      if (len <= 0) continue;
+      final u = d / len;
+      final r = pk.kind == PacketKind.complete ? _resultR : _taskR;
+      // Ride the drawn (straight) edge and keep a constant gap from both orbs
+      // so a dot never overlaps an orb's rim (the orbs breathe up to +3.5%).
+      final a = g.coordR * 1.04 + r + 4;
+      final b = len - (g.workerR * 1.04 + r + 4);
+      if (b <= a) continue;
+      double along(double s) => a + (b - a) * s;
+      final s = pk.kind == PacketKind.assign ? t : 1 - t;
+      final pos = g.center + u * along(s);
+      // Fade in/out over the first and last 15% so dots emerge cleanly.
+      final raw = age / _tripMs;
+      final fade = (math.min(raw, 1 - raw) / 0.15).clamp(0.0, 1.0);
       switch (pk.kind) {
         case PacketKind.assign:
-          final pos = _curve(g.center, to, span(t));
-          _dot(canvas, pos, 5.2, C.accent, outline: true, glow: true);
+          _dot(canvas, pos, r, C.accent, fade, glow: true);
         case PacketKind.complete:
-          final pos = _curve(g.center, to, span(1 - t));
-          _dot(canvas, pos, 3.6, C.ink);
+          _dot(canvas, pos, r, C.ink, fade);
         case PacketKind.requeue:
-          final pos = _curve(g.center, to, span(1 - t));
           canvas.drawCircle(
               pos,
-              5,
+              r + 1,
               Paint()
                 ..style = PaintingStyle.stroke
-                ..strokeWidth = 1.8
-                ..color = C.bad.withValues(alpha: 0.85 * (1 - t * 0.4)));
+                ..strokeWidth = 1.6
+                ..color = C.bad.withValues(alpha: 0.85 * fade));
       }
     }
   }
 
+  /// Evenly staggered demo: the coordinator sends a task to each orb in turn
+  /// (one per 600 ms around the ring); each orb "computes" for 300 ms and
+  /// sends the result back. Same speed, spacing and size on every edge.
   List<TopoPacket> _demoPackets(int now) {
+    const cycle = _tripMs * 4, compute = 300;
     final out = <TopoPacket>[];
-    for (var i = 0; i < nodes.length; i++) {
-      const period = 1500;
-      final off = 800 + i * 420;
-      final k = (now - off) ~/ period;
-      for (var j = k - 1; j <= k; j++) {
-        out.add(TopoPacket(nodes[i].id, PacketKind.assign, j * period + off));
-        out.add(TopoPacket(nodes[i].id, PacketKind.complete, j * period + off + 650));
+    final k = now ~/ cycle;
+    for (var j = k - 1; j <= k; j++) {
+      for (var i = 0; i < nodes.length; i++) {
+        final send = j * cycle + i * (cycle ~/ math.max(nodes.length, 1));
+        out.add(TopoPacket(nodes[i].id, PacketKind.assign, send));
+        out.add(TopoPacket(nodes[i].id, PacketKind.complete, send + _tripMs + compute));
       }
     }
     return out;
   }
 
-  void _dot(Canvas canvas, Offset p, double r, Color c,
-      {bool outline = false, bool glow = false}) {
+  void _dot(Canvas canvas, Offset p, double r, Color c, double alpha,
+      {bool glow = false}) {
+    if (alpha <= 0) return;
     if (glow) {
-      canvas.drawCircle(p, r + 5,
-          Paint()..color = c.withValues(alpha: 0.45)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5));
-    }
-    canvas.drawCircle(p, r, Paint()..color = c);
-    if (outline) {
       canvas.drawCircle(
           p,
-          r,
+          r + 2.5,
           Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1
-            ..color = C.accentInk.withValues(alpha: 0.35));
+            ..color = c.withValues(alpha: 0.28 * alpha)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3));
     }
+    canvas.drawCircle(p, r, Paint()..color = c.withValues(alpha: alpha));
   }
 
   @override

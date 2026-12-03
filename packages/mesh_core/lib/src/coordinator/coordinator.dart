@@ -11,6 +11,7 @@ import '../protocol/codec.dart';
 import '../protocol/message.dart';
 import '../security/crypto.dart';
 import '../security/identity.dart';
+import '../transport/capped_socket.dart';
 import '../transport/peer_connection.dart';
 import '../worker/task.dart';
 import 'aggregator.dart';
@@ -55,12 +56,14 @@ class ChunkInput {
 }
 
 class _Session {
-  _Session(this.conn, this.remoteHost);
+  _Session(this.conn, this.remoteHost, this.cap);
   final PeerConnection conn;
   final String? remoteHost;
+  final ByteCap? cap;
   String? nodeId;
   Timer? helloTimer;
   bool helloBusy = false;
+  void Function()? release;
 }
 
 /// Configuration of the coordinator's own in-process worker.
@@ -519,6 +522,32 @@ class MeshCoordinator {
     return job.done.future;
   }
 
+  /// Ids of jobs still running.
+  Iterable<String> get activeJobIds => _jobs.keys;
+
+  /// Stops a running job: unfinished chunks are dropped (cancelled on the
+  /// phones holding them) and its future completes with what finished, the
+  /// rest counted as lost. Returns false if no such job is running.
+  bool cancelJob(String jobId) {
+    final job = _jobs[jobId];
+    if (job == null) return false;
+    final ids = job.chunkIds.toSet();
+    _pending.removeWhere((c) => ids.contains(c.id));
+    for (final id in ids) {
+      final h = _holder.remove(id);
+      _assignedAt.remove(id);
+      _assignedStall.remove(id);
+      final n = h == null ? null : _registry[h];
+      if (n != null) {
+        n.inflight.remove(id);
+        _cancelOn(n, id);
+      }
+    }
+    _finishJob(job);
+    _schedule();
+    return true;
+  }
+
   void _emit(MeshEvent e) {
     if (!_events.isClosed) _events.add(e);
   }
@@ -546,27 +575,58 @@ class MeshCoordinator {
       await req.response.close();
       return;
     }
+    // Unpaired peers get a small byte budget and a bounded number of slots,
+    // so nobody without the code can exhaust memory or connections.
+    if (_unauthed >= maxUnauthenticated) {
+      req.response.statusCode = HttpStatus.serviceUnavailable;
+      await req.response.close();
+      return;
+    }
     try {
-      final ws = await WebSocketTransformer.upgrade(req);
-      _onSocket(ws, req.connectionInfo?.remoteAddress.address);
+      final cap = ByteCap(preAuthByteLimit);
+      final ws = await upgradeCapped(req, cap);
+      _onSocket(ws, req.connectionInfo?.remoteAddress.address, cap);
     } catch (e) {
       _log?.call('upgrade failed: $e');
     }
   }
 
-  void _onSocket(WebSocket ws, String? remoteHost) {
+  /// Bytes an unpaired peer may send before it is disconnected (HELLO with
+  /// capabilities and proof is about 1-2 KB).
+  static const preAuthByteLimit = 64 * 1024;
+
+  /// Unpaired connections allowed at once; more are refused (503).
+  static const maxUnauthenticated = 16;
+
+  int _unauthed = 0;
+
+  void _onSocket(WebSocket ws, String? remoteHost, [ByteCap? cap]) {
     if (_stopped) {
       ws.close(1001).catchError((_) {});
       return;
     }
     final s = _Session(
         PeerConnection(ws, _codecFactory(), selfId: nodeId, logger: _log, stats: _stats),
-        remoteHost);
+        remoteHost,
+        cap);
+    _unauthed++;
+    var counted = true;
+    void release() {
+      if (counted) {
+        counted = false;
+        _unauthed--;
+      }
+    }
+    s.release = release;
     s.helloTimer = Timer(const Duration(seconds: 5), () {
       if (s.nodeId == null) s.conn.close(1008);
     });
     s.conn.messages.listen((env) => _onMessage(s, env));
-    s.conn.done.then((_) => _onClosed(s));
+    s.conn.done.then((_) {
+      release();
+      if (cap != null && cap.tripped) _log?.call('unpaired peer exceeded byte cap');
+      _onClosed(s);
+    });
   }
 
   void _onMessage(_Session s, Envelope env) {
@@ -702,6 +762,8 @@ class MeshCoordinator {
     s.helloTimer?.cancel();
     final id = env.from;
     s.nodeId = id;
+    s.cap?.lift();
+    s.release?.call();
     final caps = Capabilities.fromJson(_map(env.payload['caps']));
     final consent = Consent.fromJson(_map(env.payload['consent']));
     final now = _now();

@@ -113,3 +113,23 @@ Float32List pcm16ToFloat(Uint8List bytes) {
   }
   return out;
 }
+
+/// Converts iOS camera frames (NV12: Y plane, then interleaved Cb,Cr) to
+/// tightly packed NV21 (Y, then interleaved Cr,Cb) so the rest of the
+/// pipeline handles both platforms the same. Strides drop any row padding.
+Uint8List nv12ToNv21(
+    Uint8List y, int yStride, Uint8List uv, int uvStride, int w, int h) {
+  final out = Uint8List(w * h + 2 * (w ~/ 2) * (h ~/ 2));
+  for (var r = 0; r < h; r++) {
+    out.setRange(r * w, r * w + w, y, r * yStride);
+  }
+  var o = w * h;
+  for (var r = 0; r < h ~/ 2; r++) {
+    final base = r * uvStride;
+    for (var c = 0; c < w ~/ 2; c++) {
+      out[o++] = uv[base + 2 * c + 1]; // Cr (V)
+      out[o++] = uv[base + 2 * c]; // Cb (U)
+    }
+  }
+  return out;
+}

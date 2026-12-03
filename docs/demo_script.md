@@ -8,8 +8,9 @@
 | 2:10-2:50 | Turn airplane mode on a worker | "Heartbeat misses; in 3 s the node goes red, its frames reroute, no gap." Then airplane off: node returns green |
 | 2:50-3:10 | Sound screen | "Same pipeline for microphone audio." |
 | 3:10-4:00 | Bench tab: run on 1, 2, 3 phones; kill one mid-run; show 0 lost; export CSV | "Throughput scales with phones; killed phone's chunks are requeued; lost = 0." |
-| 4:00-4:30 | Security sheet | "X25519, HKDF, AES-256-GCM per direction, replay guard, key pinning, consent on both ends." |
-| 4:30-4:45 | Closing slide | "Limits: same LAN, Android, coordinator failover not in UI yet." |
+| 4:00-4:15 | Security sheet | "X25519, HKDF, AES-256-GCM per direction, replay guard, key pinning, consent on both ends." |
+| 4:15-4:30 | Kill the coordinator app | "Even the coordinator can fail: the next phone takes over in about 5 s and the others follow." |
+| 4:30-4:45 | Closing slide | "Limits: same Wi-Fi only; work running on a lost coordinator is restarted, not carried over." |
 
 ## Pre-recording checklist
 - [ ] All phones charged (or on charger), release APK installed (`tools/build_release.sh`).

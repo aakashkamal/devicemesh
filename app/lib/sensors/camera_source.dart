@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:mesh_core/mesh_core.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-/// Back camera NV21 frames, throttled to params['fps'].
+import '../ml/image_utils.dart';
+
+/// Back camera frames as NV21 (iOS NV12 is converted), throttled to params['fps'].
 class CameraSource implements SensorSource {
   CameraController? controller;
   StreamController<SensorFrame>? _out;
@@ -26,7 +29,10 @@ class CameraSource implements SensorSource {
         final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.back,
             orElse: () => cams.first);
         final c = controller = CameraController(cam, ResolutionPreset.low,
-            enableAudio: false, imageFormatGroup: ImageFormatGroup.nv21);
+            enableAudio: false,
+            // Android can deliver NV21 directly; iOS only offers NV12 / BGRA.
+            imageFormatGroup:
+                Platform.isIOS ? ImageFormatGroup.yuv420 : ImageFormatGroup.nv21);
         await c.initialize();
         active.value = c;
         var last = 0;
@@ -36,9 +42,16 @@ class CameraSource implements SensorSource {
           if (now - last < gap || out.isClosed) return;
           last = now;
           final w = img.width, h = img.height;
-          final bytes = img.planes.length == 1
-              ? Uint8List.fromList(img.planes[0].bytes)
-              : _pack(img);
+          final Uint8List bytes;
+          if (Platform.isIOS && img.planes.length == 2) {
+            final p0 = img.planes[0], p1 = img.planes[1];
+            bytes = nv12ToNv21(
+                p0.bytes, p0.bytesPerRow, p1.bytes, p1.bytesPerRow, w, h);
+          } else {
+            bytes = img.planes.length == 1
+                ? Uint8List.fromList(img.planes[0].bytes)
+                : _pack(img);
+          }
           out.add(SensorFrame(bytes, ts: now, params: {
             'w': w,
             'h': h,

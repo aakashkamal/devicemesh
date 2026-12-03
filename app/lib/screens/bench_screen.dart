@@ -90,6 +90,15 @@ class BenchScreen extends ConsumerWidget {
         if (b.running) ...[
           if (b.killTest) _KillHint(s: s, ids: selIds, localId: localId),
           _Running(s: s, b: b),
+          const SizedBox(height: Sp.s12),
+          MeshButton(
+            label: 'Cancel run',
+            icon: LucideIcons.x,
+            kind: ButtonKind.glass,
+            height: 48,
+            expand: true,
+            onTap: ctl.cancelRun,
+          ),
         ],
         if (!b.running && b.last != null) _Result(b: b),
         if (!b.running && b.last == null && b.error == null && ds != null)

@@ -14,6 +14,7 @@ class MeshConfig {
     this.reconnectBackoffMax = const Duration(seconds: 5),
     this.encryption = true,
     this.enableFailover = false,
+    this.standbyPort = 0,
   });
 
   /// How often the coordinator pings every node.
@@ -46,6 +47,10 @@ class MeshConfig {
   /// promote the lowest-id member when the coordinator dies). Needs secure
   /// pairing. Default false.
   final bool enableFailover;
+
+  /// Port a worker's standby listener tries first (it becomes the port of the
+  /// promoted coordinator). Falls back to any free port if taken; 0 means any.
+  final int standbyPort;
 
   /// Silence after which a node is declared dead.
   Duration get deadAfter => heartbeatInterval * missedBeatsForDead;

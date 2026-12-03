@@ -173,6 +173,7 @@ class CoordinatorState {
     this.coordinatorPub = '',
     this.encryption = true,
     this.failover = false,
+    this.takenOverBy,
   });
 
   final CoordPhase phase;
@@ -199,10 +200,18 @@ class CoordinatorState {
   final List<SceneEntry> scene;
   final bool encryption, failover;
 
+  /// Another phone now coordinates this same mesh (it took over while this
+  /// one was gone). Set only while no phone is connected here.
+  final MeshTarget? takenOverBy;
+
   /// Remote phones only (the ring in the topology).
   List<NodeView> get workers => [for (final n in nodes) if (!n.isLocal) n];
   int get online => workers.where((n) => n.alive).length;
   int get offline => workers.length - online;
+
+  /// Whether any online phone (this one included) may run work. When false,
+  /// live frames have nowhere to go and are dropped.
+  bool get canCompute => nodes.any((n) => n.alive && n.consent.compute);
 
   String get invitePayload => inviteUri;
 
@@ -231,6 +240,8 @@ class CoordinatorState {
     List<SceneEntry>? scene,
     bool? encryption,
     bool? failover,
+    MeshTarget? takenOverBy,
+    bool clearTakenOver = false,
   }) =>
       CoordinatorState(
         phase: phase ?? this.phase,
@@ -256,6 +267,7 @@ class CoordinatorState {
         scene: scene ?? this.scene,
         encryption: encryption ?? this.encryption,
         failover: failover ?? this.failover,
+        takenOverBy: clearTakenOver ? null : (takenOverBy ?? this.takenOverBy),
       );
 }
 
@@ -308,8 +320,12 @@ class MeshTarget {
       required this.host,
       required this.port,
       required this.name,
-      this.pub = ''});
+      this.pub = '',
+      this.nodeId = ''});
   final String meshId, host, name, pub;
+
+  /// The advertising coordinator's node id ('' if unknown).
+  final String nodeId;
   final int port;
   Uri get uri => Uri(scheme: 'ws', host: host, port: port);
 }
@@ -333,7 +349,10 @@ class PacketBus {
   void add(String nodeId, PacketKind kind, int nowMs, {bool force = false}) {
     final key = '$nodeId/${kind.name}';
     final prev = _last[key];
-    if (!force && prev != null && nowMs - prev < 70) return;
+    // At most one dot per edge and direction every 160 ms: at the 600 ms trip
+    // that keeps dots evenly spaced (about a quarter of the edge apart)
+    // instead of piling into uneven trains under load.
+    if (!force && prev != null && nowMs - prev < 160) return;
     _last[key] = nowMs;
     _p.add(TopoPacket(nodeId, kind, nowMs));
     if (_p.length > 80) _p.removeRange(0, _p.length - 80);

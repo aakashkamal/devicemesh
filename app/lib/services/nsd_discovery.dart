@@ -77,10 +77,13 @@ class NsdDiscovery implements core.Discovery {
 
   MeshTarget? _toTarget(nsd.Service s) {
     if (_txt(s.txt, 'role') != 'coordinator') return null;
-    final ip = s.addresses
-        ?.where((a) => a.type == InternetAddressType.IPv4)
-        .map((a) => a.address)
-        .firstOrNull;
+    // Prefer a LAN address: a resolver on the same machine (iOS Simulator)
+    // also reports 127.0.0.1, which other phones cannot use.
+    final v4 = [
+      for (final a in s.addresses ?? const <InternetAddress>[])
+        if (a.type == InternetAddressType.IPv4) a
+    ]..sort((a, b) => (a.isLoopback ? 1 : 0).compareTo(b.isLoopback ? 1 : 0));
+    final ip = v4.map((a) => a.address).firstOrNull;
     final host = ip ?? s.host;
     final port = s.port;
     if (host == null || port == null) return null;
@@ -89,6 +92,7 @@ class NsdDiscovery implements core.Discovery {
         host: host,
         port: port,
         pub: _txt(s.txt, 'pub'),
+        nodeId: _txt(s.txt, 'nodeId'),
         name: _txt(s.txt, 'name').isEmpty ? (s.name ?? 'Mesh') : _txt(s.txt, 'name'));
     _found.add(core.NodeAdvert(
         nodeId: _txt(s.txt, 'nodeId'),

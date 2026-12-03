@@ -26,8 +26,12 @@ Tick each box; write observations in the Result column. Build: `flutter build ap
 | Airplane mode on worker | [ ] | Red within about 3 s, work reroutes | OS keeps socket open: wait for 15 s chunk timeout |
 | Airplane mode off | [ ] | Node rejoins automatically | Backoff up to 5 s; Wi-Fi not reconnected |
 | Kill worker app | [ ] | Same as above | Manufacturer relaunch |
-| Restart coordinator app | [ ] | Workers auto-rejoin (Rejoin) | Coordinator IP changed; rescan QR |
+| Kill coordinator app (takeover) | [ ] | Within about 5 s the worker with the lowest node id shows the coordinator screen ("took over"); the other worker rejoins it on its own | Workers on different subnets; AP isolation; note the time |
+| Reopen old coordinator, Start a mesh | [ ] | Banner "<phone> took over this mesh" with Join; tapping it joins as a worker | Nearby (mDNS) blocked: join the new coordinator by QR/manual instead |
+| Airplane mode on coordinator for 10 s | [ ] | Same takeover as above; when it comes back it shows the banner | |
 | Bench with kill mid-run | [ ] | Finishes, lost = 0, CSV exported | Fewer than 2 alive nodes |
+| Bench on 1 worker, kill it, wait | [ ] | Run waits for it; "Cancel run" stops it and nothing is added to results | |
+| Compute off on every phone (incl. "This phone also computes") | [ ] | Vision/Sound show "No phone is allowed to compute" | |
 | Rotate code | [ ] | New joins need new code, pinned nodes reconnect | |
 | 30-minute soak (Vision running) | [ ] | No crash, fps stable, battery drop noted | Thermal throttling; battery saver |
 

@@ -201,7 +201,7 @@ class MeshWorker {
       _identity ??= await NodeIdentity.generate();
       if (config.enableFailover && _standby == null) {
         try {
-          _standby = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+          _standby = await _bindStandby();
         } catch (e) {
           _log?.call('standby bind failed: $e');
         }
@@ -230,6 +230,7 @@ class MeshWorker {
     final pair = _pairResult = Completer<bool>();
     final secure = _invite != null;
     final hs = secure ? _Hs(_code!, _expectedPub!, randomBytes(16)) : null;
+    _hs = hs;
     conn.inHook = (env) => _inHook(conn, env, hs);
     conn.messages.listen((e) => _onMessage(conn, e));
     conn.done.then((_) {
@@ -294,6 +295,10 @@ class MeshWorker {
         conn.useCodec(MeshCrypto.codecFor(isCoordinator: false, keys: keys, stats: _stats));
       }
       hs.done = true;
+      if (_consentPending) {
+        _consentPending = false;
+        conn.sendMessage(MessageType.consentChanged, {'consent': _consent.toJson()});
+      }
       return true;
     } catch (_) {
       return _secFail(conn, 'coordinator_unauthenticated');
@@ -315,12 +320,21 @@ class MeshWorker {
     conn.close(1000);
   }
 
+  /// True between HELLO and a verified PAIR_OK on a secure link. The
+  /// coordinator switches to encryption as soon as it sends PAIR_OK, so
+  /// anything we sent in plaintext meanwhile would be rejected as a bad frame.
+  bool get _handshaking => _hs != null && !_hs!.done;
+  _Hs? _hs;
+  bool _consentPending = false;
+
   Future<void> _sendCaps() async {
     final conn = _conn;
-    if (conn == null || _hung) return;
+    if (conn == null || _hung || _handshaking) return;
     try {
       final caps = await capsProvider();
-      if (!_hung) conn.sendMessage(MessageType.caps, {'caps': caps.toJson()});
+      if (!_hung && !_handshaking) {
+        conn.sendMessage(MessageType.caps, {'caps': caps.toJson()});
+      }
     } catch (e) {
       _log?.call('caps failed: $e');
     }
@@ -329,7 +343,9 @@ class MeshWorker {
   /// Updates consent and informs the coordinator immediately.
   void setConsent(Consent c) {
     _consent = c;
-    if (!_hung) {
+    if (_handshaking) {
+      _consentPending = true; // sent once the link is encrypted
+    } else if (!_hung) {
       _conn?.sendMessage(MessageType.consentChanged, {'consent': c.toJson()});
     }
     for (final a in _active.values.toList()) {
@@ -585,6 +601,15 @@ class MeshWorker {
           milliseconds: min(delay.inMilliseconds * 2, config.reconnectBackoffMax.inMilliseconds));
     }
     return false;
+  }
+
+  Future<HttpServer> _bindStandby() async {
+    if (config.standbyPort > 0) {
+      try {
+        return await HttpServer.bind(InternetAddress.anyIPv4, config.standbyPort);
+      } catch (_) {} // in use (e.g. several nodes on one machine)
+    }
+    return HttpServer.bind(InternetAddress.anyIPv4, 0);
   }
 
   Future<void> _promote(List<MemberInfo> cands) async {
