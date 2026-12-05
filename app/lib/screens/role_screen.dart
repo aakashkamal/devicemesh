@@ -86,7 +86,7 @@ class RoleScreen extends ConsumerWidget {
                 height: 48,
                 expand: true,
                 onTap: () async {
-                  final e = await ref.read(workerProvider.notifier).joinInvite(last);
+                  final e = await ref.read(workerProvider.notifier).rejoin(last);
                   if (e != null) {
                     ref.read(rejoinErrorProvider.notifier).state = e;
                   } else {

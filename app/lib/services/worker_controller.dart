@@ -190,6 +190,24 @@ class _Tracked implements SensorSource {
   }
 }
 
+/// The first coordinator of [meshId] advertised on Nearby within [timeout].
+Future<MeshTarget?> findMeshNearby(String meshId,
+    {Duration timeout = const Duration(seconds: 5)}) async {
+  final n = NsdDiscovery();
+  try {
+    final hit = n.meshes
+        .map((l) => l.where((t) => t.meshId == meshId).firstOrNull)
+        .firstWhere((t) => t != null, orElse: () => null)
+        .timeout(timeout, onTimeout: () => null);
+    await n.startBrowse();
+    return await hit;
+  } catch (_) {
+    return null;
+  } finally {
+    await n.stopBrowse();
+  }
+}
+
 /// The saved last invite (for "Rejoin").
 Future<PairingInvite?> loadLastInvite() async {
   try {
@@ -230,6 +248,24 @@ class WorkerController extends Notifier<WorkerState> {
     } finally {
       _joining = false;
     }
+  }
+
+  /// Rejoins the saved mesh. If its coordinator cannot be reached (another
+  /// phone may have taken over since), looks on Nearby for whichever phone now
+  /// coordinates the same mesh and joins that one with the saved code.
+  Future<String?> rejoin(PairingInvite last) async {
+    final err = await joinInvite(last);
+    if (err == null) return null;
+    final t = await findMeshNearby(last.meshId);
+    if (t == null || (t.host == last.host && t.port == last.port)) return err;
+    // A fresh invite, so the header names the phone that coordinates now.
+    return joinInvite(PairingInvite(
+        meshId: last.meshId,
+        host: t.host,
+        port: t.port,
+        name: t.name.isEmpty ? last.name : t.name,
+        coordinatorPub: t.pub.isEmpty ? last.coordinatorPub : t.pub,
+        code: last.code));
   }
 
   bool _joining = false;
