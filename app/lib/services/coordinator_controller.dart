@@ -390,9 +390,10 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       String? source,
       String? what,
       String? sensorName,
-      String? computedName]) {
+      String? computedName,
+      DateTime? at]) {
     final l = [
-      SceneEntry(DateTime.now(), text, kind,
+      SceneEntry(at ?? DateTime.now(), text, kind,
           source: source, what: what, sensorName: sensorName, computedName: computedName),
       ...state.scene
     ];

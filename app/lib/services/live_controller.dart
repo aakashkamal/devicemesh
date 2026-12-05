@@ -8,6 +8,7 @@ import 'package:mesh_core/mesh_core.dart';
 import '../ml/image_utils.dart';
 import 'coordinator_controller.dart';
 import 'models.dart';
+import 'sentry.dart';
 
 class Detection {
   const Detection(this.label, this.score, this.box);
@@ -181,6 +182,9 @@ abstract class LiveController extends Notifier<LiveState> {
 
   void handle(LiveResult r);
 
+  /// Name of the phone whose sensor feeds this stream.
+  String get _sensorName => state.nodeId == null ? 'A phone' : _cc.nameOf(state.nodeId!);
+
   /// Debounced scene entries: [key] re-announces after 4 s of absence.
   void announce(String key, String text, String nodeId) {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -233,6 +237,10 @@ const kLiveMinScore = 0.5;
 /// Sound labels below this score are shown in the list but not announced.
 const kSoundAnnounceScore = 0.35;
 
+/// Any of the top sound labels at this score or more counts for Sentry (a
+/// voice is often second to "Inside, small room").
+const kSentryHearScore = 0.3;
+
 class VisionController extends LiveController {
   /// Labels in the previous shown result: an object is announced only when
   /// it is seen in two results in a row, so one-frame flickers stay quiet.
@@ -256,10 +264,14 @@ class VisionController extends LiveController {
     ];
     if (r.seq <= 1) _prev = const {}; // a new stream starts fresh
     final now = {for (final d in det) d.label};
-    for (final l in now) {
-      if (_prev.contains(l)) announce('v:$l', '$l appeared', r.nodeId);
+    final stable = now.where(_prev.contains).toList();
+    for (final l in stable) {
+      announce('v:$l', '$l appeared', r.nodeId);
     }
     _prev = now;
+    if (kSentryEnabled && stable.isNotEmpty) {
+      ref.read(sentryProvider.notifier).onVision(stable, _sensorName, _cc.nameOf(r.nodeId));
+    }
     LiveState patch(LiveState s) => s.copyWith(detections: det, computedBy: r.nodeId);
     final w = (r.output['w'] as num?)?.toInt(), h = (r.output['h'] as num?)?.toInt();
     if (w != null && h != null) {
@@ -285,8 +297,15 @@ class SoundController extends LiveController {
         SoundLabel('${o['label']}', (o['score'] as num).toDouble())
     ];
     state = state.copyWith(labels: ls, computedBy: r.nodeId);
-    if (ls.isNotEmpty && ls.first.score >= kSoundAnnounceScore) {
+    // "Silence" is the absence of an event, not one: never announced.
+    if (ls.isNotEmpty && ls.first.score >= kSoundAnnounceScore && ls.first.label != 'Silence') {
       announce('s:${ls.first.label}', ls.first.label, r.nodeId);
+    }
+    if (kSentryEnabled) {
+      final heard = [for (final l in ls) if (l.score >= kSentryHearScore) l.label];
+      if (heard.isNotEmpty) {
+        ref.read(sentryProvider.notifier).onSound(heard, _sensorName, _cc.nameOf(r.nodeId));
+      }
     }
   }
 }
