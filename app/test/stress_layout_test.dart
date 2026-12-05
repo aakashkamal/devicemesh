@@ -151,6 +151,8 @@ void main() {
         benchOv(BenchViewState(
             dataset: fakeDataset,
             killTest: true,
+            captureError: 'Capture stopped after 71 of 300 frames: camera sharing was turned off. '
+                'Kept the previous dataset.',
             last: fakeRun('r2', 3, 21.8),
             history: [fakeRun('r2', 3, 21.8), fakeRun('r1', 1, 12.7)])),
       ]);

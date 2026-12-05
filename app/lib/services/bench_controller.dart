@@ -153,6 +153,7 @@ class BenchViewState {
     this.killTest = false,
     this.scalingStep,
     this.error,
+    this.captureError,
     this.csvPath,
   });
   final DatasetInfo? dataset;
@@ -174,6 +175,9 @@ class BenchViewState {
   /// "1 of 3" label while the scaling test runs.
   final String? scalingStep;
   final String? error;
+
+  /// Why the last capture did not replace the dataset (shown in its card).
+  final String? captureError;
   final String? csvPath;
 
   bool get busy => running || capturing;
@@ -201,8 +205,10 @@ class BenchViewState {
     bool? killTest,
     String? scalingStep,
     String? error,
+    String? captureError,
     String? csvPath,
     bool clearError = false,
+    bool clearCaptureError = false,
     bool clearScaling = false,
   }) =>
       BenchViewState(
@@ -222,6 +228,7 @@ class BenchViewState {
         killTest: killTest ?? this.killTest,
         scalingStep: clearScaling ? null : (scalingStep ?? this.scalingStep),
         error: clearError ? null : (error ?? this.error),
+        captureError: clearCaptureError ? null : (captureError ?? this.captureError),
         csvPath: csvPath ?? this.csvPath,
       );
 }
@@ -339,7 +346,8 @@ class BenchController extends Notifier<BenchViewState> {
     if (c == null || state.busy) return;
     final want = state.captureCount;
     _captureCancelled = false;
-    state = state.copyWith(capturing: true, captured: 0, clearError: true);
+    state = state.copyWith(
+        capturing: true, captured: 0, clearError: true, clearCaptureError: true);
     // Capture beside the current dataset and swap only when the new one is
     // good: a capture that fails or is cancelled must not destroy it.
     final tmp = await _docs('bench/dataset_new');
@@ -400,7 +408,7 @@ class BenchController extends Notifier<BenchViewState> {
         };
         state = state.copyWith(
             capturing: false,
-            error: _captureCancelled
+            captureError: _captureCancelled
                 ? null
                 : n == 0 || w == 0
                     ? 'No frames were captured: $why.${hadDataset ? ' Kept the previous dataset.' : ''}'
@@ -429,10 +437,10 @@ class BenchController extends Notifier<BenchViewState> {
     } on ConsentDenied {
       clearTmp();
       state = state.copyWith(
-          capturing: false, error: 'That phone is not sharing its camera.');
+          capturing: false, captureError: 'That phone is not sharing its camera.');
     } catch (e) {
       clearTmp();
-      state = state.copyWith(capturing: false, error: 'Capture failed: $e');
+      state = state.copyWith(capturing: false, captureError: 'Capture failed: $e');
     }
   }
 

@@ -208,6 +208,10 @@ class _DatasetCard extends ConsumerWidget {
             expand: true,
             onTap: b.busy || camSel == null ? null : () => ctl.captureDataset(camSel!),
           ),
+          if (b.captureError != null && !b.capturing) ...[
+            const SizedBox(height: Sp.s12),
+            ErrorState(message: b.captureError!),
+          ],
         ]),
       ),
     );
@@ -526,7 +530,7 @@ class _Scaling extends ConsumerWidget {
         if (data.isNotEmpty) ...[
           const SizedBox(height: Sp.s12),
           Semantics(
-            label: 'Scaling chart: ${[for (final e in data.entries) '${e.key} phones ${e.value.toStringAsFixed(1)} fps'].join(', ')}',
+            label: 'Scaling chart: ${[for (final e in data.entries) '${e.key} ${e.key == 1 ? 'phone' : 'phones'} ${e.value.toStringAsFixed(1)} fps'].join(', ')}',
             child: SizedBox(
               height: 150,
               width: double.infinity,
