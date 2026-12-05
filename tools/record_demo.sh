@@ -15,7 +15,10 @@ OUT="${DEMO_OUT:-$HOME/Movies/devicemesh-demo}"
 PIDS="$OUT/.pids"
 declare -a NAMES=(oneplus tablet m13)
 declare -a SERIALS=(caf45e35 R9ZW8077BAN RZCTA0CPF5H)
-CAM="${DEMO_CAM:-0:0}" # avfoundation "video:audio": MacBook Air Camera + Microphone
+# avfoundation "video:audio". Default: the Mac's screen (index 2, where Photo
+# Booth shows the camera; crop it in the edit) + the built-in microphone. Use
+# DEMO_CAM=0:0 to record the camera directly where this app has camera access.
+CAM="${DEMO_CAM:-2:0}"
 
 check() {
   adb devices -l | tail -n +2
@@ -42,16 +45,18 @@ start() {
       --record="$dir/${NAMES[$i]}.mkv" >"$dir/${NAMES[$i]}.log" 2>&1 &
     echo $! >>"$PIDS"
   done
-  ffmpeg -hide_banner -loglevel warning -f avfoundation -pixel_format nv12 -framerate 30 -video_size 1920x1080 \
-    -i "$CAM" -c:v h264_videotoolbox -b:v 12M -c:a aac -b:a 160k \
+  local inopts=(-pixel_format nv12 -framerate 30 -video_size 1920x1080)
+  [[ "$CAM" == 2:* ]] && inopts=(-capture_cursor 0 -framerate 30)
+  ffmpeg -hide_banner -loglevel warning -f avfoundation "${inopts[@]}" \
+    -i "$CAM" -c:v h264_videotoolbox -b:v 16M -c:a aac -b:a 160k \
     "$dir/camera.mkv" >"$dir/camera.log" 2>&1 </dev/null &
   echo $! >>"$PIDS"
   sleep 3
   local bad=0
   while read -r pid; do kill -0 "$pid" 2>/dev/null || bad=1; done <"$PIDS"
   if [[ ! -s "$dir/camera.mkv" ]]; then
-    echo "The Mac camera is not recording: allow camera access for this app in System Settings >" \
-      "Privacy & Security > Camera (or record the camera in QuickTime and use DEMO_CAM=none:0)." >&2
+    echo "The Mac camera/screen is not recording: allow Screen Recording (or Camera) for this app in" \
+      "System Settings > Privacy & Security." >&2
     bad=1
   fi
   if ((bad)); then
