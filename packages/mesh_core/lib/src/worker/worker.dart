@@ -55,7 +55,10 @@ abstract class SensorSource {
 /// A mesh member as announced by the coordinator (for failover).
 class MemberInfo {
   /// Creates the info.
-  const MemberInfo(this.id, this.host, this.port, this.pub);
+  const MemberInfo(this.id, this.host, this.port, this.pub, {this.name = ''});
+
+  /// Display name ('' if the coordinator did not send one).
+  final String name;
 
   /// Node id.
   final String id;
@@ -546,7 +549,8 @@ class MeshWorker {
       for (final m in list)
         if (m is Map && m['id'] is String && m['pub'] is String)
           MemberInfo(m['id'] as String, m['host'] as String?,
-              (m['port'] as num?)?.toInt(), m['pub'] as String)
+              (m['port'] as num?)?.toInt(), m['pub'] as String,
+              name: m['name'] is String ? m['name'] as String : '')
     ];
     _epoch = (p['epoch'] as num?)?.toInt() ?? _epoch;
     final code = p['code'];
@@ -636,7 +640,11 @@ class MeshWorker {
         final ok = await _pairResult!.future.timeout(config.deadAfter, onTimeout: () => false);
         if (ok) {
           _coordinatorId = c.id;
-          _invite = _invite?.copyWith(host: c.host, port: c.port, coordinatorPub: c.pub);
+          _invite = _invite?.copyWith(
+              host: c.host,
+              port: c.port,
+              coordinatorPub: c.pub,
+              name: c.name.isEmpty ? null : c.name);
           _lastHeard = DateTime.now();
           return true;
         }

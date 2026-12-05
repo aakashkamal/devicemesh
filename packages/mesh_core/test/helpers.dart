@@ -14,7 +14,8 @@ const fastConfig = MeshConfig(
   reconnectBackoffMax: Duration(milliseconds: 200),
 );
 
-Capabilities simCaps({double bench = 10, int battery = 100, int cores = 4}) =>
+Capabilities simCaps(
+        {double bench = 10, int battery = 100, int cores = 4, String model = 'test'}) =>
     Capabilities(
       cpuCores: cores,
       benchScore: bench,
@@ -22,7 +23,7 @@ Capabilities simCaps({double bench = 10, int battery = 100, int cores = 4}) =>
       batteryPct: battery,
       charging: true,
       models: const ['sim'],
-      deviceModel: 'test',
+      deviceModel: model,
     );
 
 /// Creates a worker with a `sim` handler sleeping [delay].

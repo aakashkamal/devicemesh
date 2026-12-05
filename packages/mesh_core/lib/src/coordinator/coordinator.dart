@@ -909,6 +909,9 @@ class MeshCoordinator {
             'host': n.host,
             if (n.listenPort != null) 'port': n.listenPort,
             'pub': n.pub,
+            // Display name, so a worker that follows a takeover can say
+            // which phone it is connected to now.
+            'name': n.caps.deviceModel,
           }
     ];
     final payload = {

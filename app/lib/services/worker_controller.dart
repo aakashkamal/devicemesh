@@ -394,7 +394,11 @@ class WorkerController extends Notifier<WorkerState> {
   void _onEvent(WorkerEvent e) {
     switch (e.type) {
       case WorkerEventType.connected:
-        state = state.copyWith(status: WorkerStatus.idle);
+        // After a takeover the coordinator is another phone: name it.
+        final name = _w?.invite?.name ?? '';
+        state = state.copyWith(
+            status: WorkerStatus.idle,
+            coordinatorName: name.isEmpty ? null : name);
         // After a takeover the worker is on a new coordinator; keep "Rejoin"
         // pointing at it.
         // Compare the whole invite: a takeover can keep host and port but

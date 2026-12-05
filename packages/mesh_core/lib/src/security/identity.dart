@@ -182,13 +182,13 @@ class PairingInvite {
 
   /// Copy with changes.
   PairingInvite copyWith(
-          {String? host, int? port, String? coordinatorPub, String? code}) =>
+          {String? host, int? port, String? coordinatorPub, String? code, String? name}) =>
       PairingInvite(
         v: v,
         meshId: meshId,
         host: host ?? this.host,
         port: port ?? this.port,
-        name: name,
+        name: name ?? this.name,
         coordinatorPub: coordinatorPub ?? this.coordinatorPub,
         code: code ?? this.code,
       );
