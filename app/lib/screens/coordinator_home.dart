@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../services/coordinator_controller.dart';
 import '../services/models.dart';
@@ -28,7 +28,7 @@ class CoordinatorHome extends ConsumerWidget {
     final m = s.metrics;
     final live = s.online;
     return ListView(
-      padding: EdgeInsets.fromLTRB(Sp.screen, top + 8, Sp.screen, 160),
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 8, Sp.screen, dockClearance(context, 160)),
       children: [
         Row(children: [
           Container(

@@ -24,11 +24,19 @@ sim() { # name, expected-grep, args...
   rm -f "$out"
 }
 
+# A fresh clone has no resolved packages: analyze would report hundreds of
+# bogus errors, so fetch them first.
+step "mesh_core pub get" packages/mesh_core dart pub get
+step "sim pub get" tools/sim dart pub get
+step "app pub get" app flutter pub get
 step "mesh_core analyze" packages/mesh_core dart analyze
 for i in 1 2 3; do step "mesh_core test run $i/3" packages/mesh_core dart test; done
 step "sim analyze" tools/sim dart analyze
 sim crash "lost[ =:]*0" --kill-at 100
-sim hang "lost[ =:]*0" --mode hang --kill-at 100
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) echo "SKIP  sim hang (needs SIGSTOP; not on Windows)" ;;
+  *) sim hang "lost[ =:]*0" --mode hang --kill-at 100 ;;
+esac
 sim crypto-compare "" --crypto-compare
 sim stream "" --stream
 sim failover "" --failover

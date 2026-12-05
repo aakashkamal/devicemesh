@@ -127,7 +127,15 @@ abstract class LiveController extends Notifier<LiveState> {
         _tick?.cancel();
         _sub?.cancel();
         _s = null;
-        state = state.copyWith(running: false, starting: false, stopReason: reason);
+        // Rates describe "now": a stopped stream has none. p95 and dropped
+        // stay as the summary of the run that just ended.
+        state = state.copyWith(
+            running: false,
+            starting: false,
+            stopReason: reason,
+            fpsIn: 0,
+            fpsOut: 0,
+            share: const {});
       });
     } on ConsentDenied {
       state = LiveState(

@@ -44,7 +44,6 @@ dependencies:
   wakelock_plus: ^1.7.0
   mobile_scanner: ^7.5.0
   qr_flutter: ^4.1.0
-  lucide_icons: ^0.257.0
   animations: ^2.2.0
   permission_handler: ^12.0.1
   path_provider: ^2.1.6
@@ -89,8 +88,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/OFL.txt
+    - assets/fonts/LUCIDE_LICENSE.txt
     - assets/models/
   fonts:
+    # Lucide icons (lib/ui/icons.dart), ISC licence.
+    - family: Lucide
+      fonts:
+        - asset: assets/fonts/lucide.ttf
     - family: Inter
       fonts:
         - asset: assets/fonts/Inter-400.ttf

@@ -20,9 +20,9 @@ A drawer of old phones holds a lot of idle compute, sensors and radios, but each
 |---|---|---|
 | Multi-device discovery | mDNS/NSD advert of the coordinator; QR invite; manual address + code fallback | `app/lib/services/nsd_discovery.dart`, `packages/mesh_core/lib/src/discovery.dart`, `app/lib/screens/join_screen.dart`, `join_sheets.dart` |
 | Capability exchange | Workers send `CAPS` (cores, CPU bench score, RAM, battery, charging, camera, mic, models) in `HELLO` and every 10 s | `packages/mesh_core/lib/src/model/capabilities.dart`, `worker/worker.dart`, `app/lib/services/device_profile.dart` |
-| Workload distribution | Scoring scheduler: bench x battery factor / (inflight+1) / RTT, consent- and model-aware | `packages/mesh_core/lib/src/coordinator/scheduler.dart` |
+| Workload distribution | Scoring scheduler: battery factor / expected completion time (queue x measured compute time + RTT), consent- and model-aware | `packages/mesh_core/lib/src/coordinator/scheduler.dart` |
 | Distributed execution | Workers run registered handlers (`sim`, `noop`, `detect`, `sound`); sensors stream via `SENSOR_*` messages | `packages/mesh_core/lib/src/worker/worker.dart`, `app/lib/ml/models.dart`, `app/lib/sensors/` |
-| Device failure handling | 1 s heartbeats, dead after 3 missed, in-flight chunks requeued, chunk timeout 15 s, worker auto-reconnect with backoff; if the coordinator itself goes silent, the surviving phone with the lowest node id takes over and the others rejoin it | `packages/mesh_core/lib/src/coordinator/coordinator.dart`, `config.dart` |
+| Device failure handling | 1 s heartbeats, dead after 3 missed, in-flight chunks requeued, chunk timeout 15 s, worker auto-reconnect with backoff; if the coordinator itself goes silent (and a probe confirms it is gone, not this phone), the surviving phone with the lowest node id takes over and the others rejoin it; two coordinators of one mesh merge automatically | `packages/mesh_core/lib/src/coordinator/coordinator.dart`, `config.dart` |
 | Result aggregation | Idempotent per-chunk aggregator, ordered results, latency percentiles, CSV | `packages/mesh_core/lib/src/coordinator/aggregator.dart`, `metrics.dart` |
 | Security controls | X25519 + HKDF + AES-256-GCM, HMAC join-code proof, key pinning, replay guard, code rotation, per-sensor consent on both ends | `packages/mesh_core/lib/src/security/`, `transport/peer_connection.dart`, `app/lib/screens/sheets.dart` (Security sheet) |
 
@@ -59,9 +59,15 @@ Any phone may take either role; the coordinator also runs a local worker so it c
 ### Scheduling
 
 ```
-score = benchScore x batteryFactor / (inflight + 1) / max(rttMs, 1)
+score        = batteryFactor x 1000 / expectedMs
+expectedMs   = (inflight + 1) x computeMs[kind] + rttMs      (rttMs = 0 for the coordinator's own node)
+computeMs    = measured compute time of this node for this task kind (EWMA);
+               before its first result: the fastest measured node's time (so new phones get tried),
+               or 4000 / benchScore when nobody has run the kind yet
 batteryFactor = 1.0 if charging; 0.05 if battery < 15%; else clamp(pct/100, 0.2, 1.0)
 ```
+
+The CPU benchmark only seeds the estimate: on real phones it did not predict ML speed (a Galaxy M13 benchmarked 2x higher than a OnePlus Nord CE4 Lite but ran detection 2.7x slower), so measured times take over after the first results. Dividing by RTT alone (the old formula) made the coordinator's own node win nearly every chunk.
 
 A node is eligible if it is alive, below its in-flight cap (default 2), has granted the consent the chunk requires (e.g. `compute`, `camera`), supports the task kind and is allowed by the chunk's optional node whitelist. The highest score wins; ties go to the lowest node id.
 
@@ -71,7 +77,13 @@ A node is eligible if it is alive, below its in-flight cap (default 2), has gran
 - Chunks assigned for more than 15 s without a result are requeued (hung node).
 - Chunk ids are unique and the aggregator accepts the first result per id; late duplicates are counted and ignored (idempotent).
 - Live streams favour freshness: at most 2 unassigned frames per stream are kept (oldest dropped); frames held by a dead node are retried once only if younger than 1 s, otherwise dropped and counted (`droppedOnDeath`).
-- Workers reconnect with exponential backoff (100 ms to 5 s) and rejoin without re-entering the code (pinned).
+- Workers reconnect with exponential backoff (100 ms to 5 s) and rejoin without re-entering the code (pinned). "Rejoin" refreshes the coordinator key from `GET /mesh` if the mesh moved to another phone.
+- **Coordinator takeover is guarded.** A worker that hears nothing for 3 s first checks: if it has no LAN address or the OS refuses to send (Wi-Fi off, Battery Saver firewall) it is the one offline and only reconnects; if the coordinator still answers `GET /mesh` it reconnects; only if the coordinator is unreachable does the lowest-id survivor take over. Time this phone itself spent frozen does not count as coordinator silence.
+- **Splits heal.** `GET /mesh` reports the coordinator's node id, epoch and online phones. A coordinator with no phones that sees (via Nearby) another coordinator of the same mesh joins it if that one has phones, else the newer epoch wins, else the lower node id.
+- **Background.** On Android a foreground service (notification "DeviceMesh") keeps a phone in a mesh reachable when the app is not on screen; without it Battery Saver blocked the app's network and OEM power managers froze it within seconds. It also holds a low-latency Wi-Fi lock and a CPU wake lock.
+- **Address changes.** The coordinator re-reads its LAN address every 5 s, so the QR invite and Nearby advert follow a Wi-Fi change.
+- Phones that leave are removed from the list; dead ones after 10 minutes. Offline paired phones can be forgotten in the Security sheet.
+- Live latency (Vision/Sound p95) corrects the camera phone's timestamps by its clock offset, estimated NTP-style from heartbeats (phone clocks differed by ~0.4 s in testing).
 
 ## Security model
 
@@ -83,7 +95,7 @@ A node is eligible if it is alive, below its in-flight cap (default 2), has gran
 - **Key pinning.** After a successful pairing the coordinator pins nodeId to public key; a different key for the same node id is refused.
 - **Code rotation.** Rotating the code (Security sheet) stops it working for new joins; pinned nodes can still reconnect.
 - **Consent.** Camera, microphone and compute are separate toggles on each phone. The worker refuses a sensor it has not consented to, and the coordinator will not schedule work needing a consent the node lacks (enforced on both ends). Changing consent mid-session requeues affected chunks.
-- **Unpaired peers are boxed in.** A connection that has not proved the code may send at most 64 KB (counted on the socket, so an oversized frame is cut off before it is buffered) and must send HELLO within 5 s; at most 16 such connections are open at once. Paired keys and join codes are excluded from Android backups.
+- **Unpaired peers are boxed in.** A connection that has not proved the code may send at most 64 KB (counted on the socket, so an oversized frame is cut off before it is buffered) and must send HELLO within 5 s; at most 16 such connections are open at once and at most 4 per LAN host. When all 16 are taken, a new connection replaces the oldest idle one, so a flood cannot lock real phones out of joining. HTTP requests that never complete are closed after 10 s. Paired keys and join codes are excluded from Android backups.
 - **Red-team test (2026-12-03).** An attacker given only the repo, working on localhost, could not join without the code, read or alter traffic, impersonate a phone or the coordinator, or start a camera/mic without consent. It did find an unauthenticated memory DoS (one 120 MB frame raised coordinator memory by about 485 MB) and no connection limit; both are fixed above and covered by tests (memory now flat under the same attack).
 - **Not protected.** Keys are static, so there is no forward secrecy beyond per-session nonces: stealing a phone's stored key plus the code lets an attacker decrypt recorded traffic of sessions where they also captured both nonces. A malicious phone that knows the code can join; it can then see the frames it is given. Traffic metadata (sizes, timing) is visible on the LAN, and so is the coordinator's Nearby advert: the phone's display name (its model unless you rename it, so don't use your own name if that matters), a random per-install node id, the mesh id and the coordinator's public key; `GET /mesh` returns the mesh id and public key, which manual join needs. Anyone on the Wi-Fi can still flood the phones with traffic, as on any LAN. Keys are stored in app-private preferences (not the Android Keystore or iOS Keychain), and on iOS they are included in device backups. The system is LAN-only; there is no internet relay, no cleartext-traffic hardening beyond the app's own encryption (the manifest allows cleartext, and the app can turn encryption off for crypto-overhead measurement in Settings). Debug builds print the invite (including the join code) to logcat.
 
@@ -99,7 +111,7 @@ Prerequisites: Flutter (Dart SDK ^3.11.4). Android: Android SDK, JDK 17, Android
 cd app
 flutter pub get
 flutter run                          # debug on a connected device
-flutter build apk --release          # universal release APK
+flutter build apk --release --target-platform android-arm,android-arm64   # universal phone APK
 tools/build_release.sh               # check.sh + split-per-ABI + universal
 flutter build ios --simulator        # iOS Simulator build (no signing needed)
 ```

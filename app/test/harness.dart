@@ -66,10 +66,9 @@ class FakeWorker extends WorkerController {
 }
 
 Future<void> loadFonts() async {
-  final lucide = FontLoader('packages/lucide_icons/Lucide');
-  lucide.addFont(Future.value(ByteData.sublistView(File(
-          '${Platform.environment['HOME']}/.pub-cache/hosted/pub.dev/lucide_icons-0.257.0/assets/lucide.ttf')
-      .readAsBytesSync())));
+  final lucide = FontLoader('Lucide');
+  lucide.addFont(Future.value(
+      ByteData.sublistView(File('assets/fonts/lucide.ttf').readAsBytesSync())));
   await lucide.load();
   for (final fam in ['Inter', 'InterTight']) {
     final l = FontLoader(fam);

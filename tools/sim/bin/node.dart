@@ -102,7 +102,8 @@ Future<void> main(List<String> argv) async {
         break;
     }
   });
-  for (final sig in [ProcessSignal.sigint, ProcessSignal.sigterm]) {
+  // Windows only supports watching SIGINT (watching SIGTERM throws).
+  for (final sig in [ProcessSignal.sigint, if (!Platform.isWindows) ProcessSignal.sigterm]) {
     sig.watch().listen((_) {
       if (!done.isCompleted) done.complete();
     });

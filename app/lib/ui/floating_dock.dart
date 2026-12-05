@@ -10,6 +10,13 @@ class DockItem {
   final String label;
 }
 
+/// Bottom padding a scrolling page needs so its last item can scroll clear
+/// of the floating dock: [base] (dock offset 20 + dock 68 + a gap) plus the
+/// system navigation bar inset, which the dock sits above and which differs
+/// per phone (gesture vs 3-button navigation).
+double dockClearance(BuildContext context, [double base = 140]) =>
+    base + MediaQuery.paddingOf(context).bottom;
+
 /// Floating pill of circular buttons.
 class FloatingDock extends StatelessWidget {
   const FloatingDock(

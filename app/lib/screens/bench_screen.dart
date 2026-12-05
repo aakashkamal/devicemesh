@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../services/bench_controller.dart';
 import '../services/coordinator_controller.dart';
@@ -34,7 +34,7 @@ class BenchScreen extends ConsumerWidget {
     final ds = b.dataset;
     final canRun = ds != null && !b.busy && chosen.isNotEmpty;
     return ListView(
-      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, 140),
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, dockClearance(context)),
       children: [
         Text('Bench', style: T.display32()),
         const SizedBox(height: 4),
@@ -494,11 +494,17 @@ class _Scaling extends ConsumerWidget {
   final BenchViewState b;
   final bool canRun;
 
-  /// Latest fps per phone count.
+  /// fps per phone count: the latest run for 2+ phones, and the FASTEST
+  /// single phone for 1, so the speed-up is measured against the best one
+  /// phone can do (not against whichever, possibly slow, phone ran alone).
+  /// Only runs with the same encryption setting as the latest are compared.
   static Map<int, double> series(List<RunSummary> runs) {
+    if (runs.isEmpty) return const {};
+    final crypto = runs.first.crypto; // newest first
     final m = <int, double>{};
     for (final r in runs.reversed) {
-      m[r.nodes] = r.fps;
+      if (r.crypto != crypto) continue;
+      m[r.nodes] = r.nodes == 1 ? math.max(m[1] ?? 0, r.fps) : r.fps;
     }
     return Map.fromEntries(m.entries.toList()..sort((a, b) => a.key.compareTo(b.key)));
   }

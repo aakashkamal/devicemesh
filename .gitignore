@@ -1,7 +1,9 @@
 # Dart / Flutter
 .dart_tool/
 .packages
-pubspec.lock
+# Apps (app/, tools/sim) commit their lockfile so builds are reproducible;
+# the mesh_core library does not.
+packages/mesh_core/pubspec.lock
 build/
 .flutter-plugins
 .flutter-plugins-dependencies

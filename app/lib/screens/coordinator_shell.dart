@@ -2,7 +2,7 @@ import 'package:animations/animations.dart';
 import 'package:flutter/material.dart';
 
 import '../services/app_background.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../theme/tokens.dart';
 import '../ui/ui.dart';

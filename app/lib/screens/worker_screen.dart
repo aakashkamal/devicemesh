@@ -1,7 +1,7 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../sensors/camera_source.dart';
 import '../sensors/mic_source.dart';

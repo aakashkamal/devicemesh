@@ -34,6 +34,12 @@ Future<ScenarioResult> runScenario({
     if (!quiet) stdout.writeln(s);
   }
 
+  if (mode == 'hang' && Platform.isWindows) {
+    // Windows has no SIGSTOP: Process.kill would terminate instead, silently
+    // turning the hang scenario into a crash.
+    throw UnsupportedError('--mode hang needs SIGSTOP, which Windows lacks');
+  }
+
   final config = MeshConfig(
       heartbeatInterval: const Duration(milliseconds: 250), encryption: encryption);
   final coord = MeshCoordinator('sim-coord', 'sim-mesh', config, secure: secure);

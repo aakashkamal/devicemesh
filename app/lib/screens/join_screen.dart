@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 import 'package:mesh_core/mesh_core.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 

@@ -36,7 +36,7 @@ Pure data; no networking.
 
 ### coordinator/scheduler.dart
 Pure policy: picks the best eligible node for each chunk.
-Score = benchScore x batteryFactor / (inflight+1) / RTT.
+Score = batteryFactor x 1000 / ((inflight+1) x measured computeMs + RTT); see README "Scheduling".
 Eligibility: alive, below in-flight cap, consent granted, model supported, allowed by whitelist.
 Ties break on lowest node id so tests are deterministic.
 - Q: Why not round-robin? A: Phones differ by several times in speed and battery; the score sends more to fast, charged, close phones and less to loaded ones.

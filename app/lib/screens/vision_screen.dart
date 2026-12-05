@@ -3,7 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../services/coordinator_controller.dart';
 import '../services/live_controller.dart';
@@ -272,7 +272,7 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
         cs.nodes.where((n) => n.id == id).firstOrNull?.name ?? 'A phone';
 
     return ListView(
-      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, 160),
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, dockClearance(context, 160)),
       children: [
         Row(children: [
           Expanded(child: Text('Vision', style: T.display32())),
@@ -401,7 +401,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
     String name(String id) =>
         cs.nodes.where((n) => n.id == id).firstOrNull?.name ?? 'A phone';
     return ListView(
-      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, 160),
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, dockClearance(context, 160)),
       children: [
         Row(children: [
           if (widget.onBack != null) ...[

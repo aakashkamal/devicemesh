@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:lucide_icons/lucide_icons.dart';
+import '../ui/icons.dart';
 
 import '../services/coordinator_controller.dart';
 import '../services/device_profile.dart';
@@ -19,7 +19,7 @@ class SettingsScreen extends ConsumerWidget {
     final s = ref.watch(coordinatorProvider);
     final top = MediaQuery.paddingOf(context).top;
     return ListView(
-      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, 140),
+      padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, dockClearance(context)),
       children: [
         Text('Settings', style: T.display32()),
         const SizedBox(height: Sp.s20),
