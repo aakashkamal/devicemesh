@@ -300,7 +300,8 @@ class WorkerController extends Notifier<WorkerState> {
       await w.connect(inv.wsUri, invite: inv);
     } catch (_) {
       await _sub?.cancel();
-      return 'Couldn’t reach ${inv.name.isEmpty ? inv.host : inv.name}. Check that you’re on the same Wi-Fi.';
+      return 'Couldn’t reach ${inv.name.isEmpty ? inv.host : inv.name}. Check that you’re on the same Wi-Fi.'
+          '${defaultTargetPlatform == TargetPlatform.iOS ? ' On iPhone, also allow Settings › Privacy & Security › Local Network › DeviceMesh.' : ''}';
     }
     _w = w;
     await prefs.setString('lastInvite', inv.toUri().toString());

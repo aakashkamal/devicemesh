@@ -2,6 +2,16 @@
 
 Tick each box; write observations in the Result column. Build: `flutter build apk --release`, install on every phone.
 
+## 0. Before the phones arrive / first install
+| Step | Done | Expected | If it fails |
+|---|---|---|---|
+| `tools/check.sh --apk` on the laptop | [ ] | ALL CHECKS PASSED | Fix before testing on phones |
+| Android: `adb install -r build/app/outputs/flutter-apk/app-release.apk` | [ ] | Installs | Uninstall an older debug build first (signature mismatch) |
+| iPhone: open `app/ios/Runner.xcworkspace`, Runner > Signing & Capabilities, pick your Team | [ ] | Signing certificate created | Free Apple ID: change the bundle id to something unique (e.g. `com.<you>.devicemesh`) if "cannot be registered" |
+| iPhone: enable Developer Mode (Settings > Privacy & Security) and trust the developer profile (Settings > General > VPN & Device Management) | [ ] | App launches | Free-account builds expire after 7 days: reinstall |
+| iPhone: `flutter run --release` (or `--profile` for timings) | [ ] | App starts | Debug builds on iOS cannot be relaunched from the home screen; use release |
+| iPhone: Allow the **Local Network** prompt (appears on first Coordinate/Join) | [ ] | Mesh visible / join works | Denied: Settings > Privacy & Security > Local Network > DeviceMesh |
+
 ## A. One phone
 | Step | Done | Expected | If it fails |
 |---|---|---|---|
@@ -22,6 +32,9 @@ Tick each box; write observations in the Result column. Build: `flutter build ap
 | Manual join (host, 47800, code) | [ ] | Phone 3 joins | Wrong IP; typo in code (I/L/O normalised) |
 | Wrong code | [ ] | Rejected "unpaired" | If it joins: stop, file a bug |
 | Camera stream from worker | [ ] | Boxes labelled per node | Consent off; worker camera busy |
+| Camera image upright on coordinator (each phone model as worker, phone held portrait) | [ ] | Picture upright, boxes sit on objects | Sideways: note model + platform; rotation comes from `frameRotation` in `camera_source.dart` |
+| iPhone worker tilted to landscape while streaming | [ ] | Image stays in the same orientation | Image flips: orientation lock not applied |
+| iPhone as worker, lock the screen | [ ] | Goes red; rejoins after unlock | Expected on iOS (no background) |
 | Sound | [ ] | Classes shown | Mic consent |
 | Airplane mode on worker | [ ] | Red within about 3 s, work reroutes | OS keeps socket open: wait for 15 s chunk timeout |
 | Airplane mode off | [ ] | Node rejoins automatically | Backoff up to 5 s; Wi-Fi not reconnected |

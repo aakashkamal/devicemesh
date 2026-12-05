@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart' show DeviceOrientation;
 import 'package:mesh_core/mesh_core.dart';
 import 'package:permission_handler/permission_handler.dart';
 
@@ -34,6 +35,14 @@ class CameraSource implements SensorSource {
             imageFormatGroup:
                 Platform.isIOS ? ImageFormatGroup.yuv420 : ImageFormatGroup.nv21);
         await c.initialize();
+        // iOS rotates stream frames to the device orientation itself (and
+        // still reports sensorOrientation 90), so pin it to portrait to keep
+        // frames upright and stable when the phone is tilted.
+        if (Platform.isIOS) {
+          try {
+            await c.lockCaptureOrientation(DeviceOrientation.portraitUp);
+          } catch (_) {}
+        }
         active.value = c;
         var last = 0;
         final gap = 1000 ~/ fps;
@@ -50,12 +59,16 @@ class CameraSource implements SensorSource {
           } else {
             bytes = img.planes.length == 1
                 ? Uint8List.fromList(img.planes[0].bytes)
-                : _pack(img);
+                : _toNv21(img);
           }
           out.add(SensorFrame(bytes, ts: now, params: {
             'w': w,
             'h': h,
-            'rotation': cam.sensorOrientation,
+            'rotation': frameRotation(
+                isIOS: Platform.isIOS,
+                sensorOrientation: cam.sensorOrientation,
+                w: w,
+                h: h),
             'format': 'nv21',
           }));
         });
@@ -66,12 +79,12 @@ class CameraSource implements SensorSource {
     return out.stream;
   }
 
-  Uint8List _pack(CameraImage img) {
-    final b = BytesBuilder(copy: false);
-    for (final p in img.planes) {
-      b.add(p.bytes);
-    }
-    return b.toBytes();
+  /// Fallback for a device that ignores the NV21 request and sends
+  /// YUV_420_888 planes (strided, possibly interleaved chroma).
+  Uint8List _toNv21(CameraImage img) {
+    final y = img.planes[0], u = img.planes[1], v = img.planes[2];
+    return yuv420ToNv21(y.bytes, y.bytesPerRow, u.bytes, v.bytes,
+        u.bytesPerRow, u.bytesPerPixel ?? 1, img.width, img.height);
   }
 
   @override
@@ -85,6 +98,19 @@ class CameraSource implements SensorSource {
     await c?.dispose();
     await _out?.close();
   }
+}
+
+/// Clockwise rotation that makes a stream frame upright in the portrait UI.
+/// Android delivers sensor-native frames, so the sensor angle applies. iOS
+/// delivers frames already rotated to the (locked) capture orientation, so a
+/// portrait frame needs none; a landscape one means the lock did not take.
+int frameRotation(
+    {required bool isIOS,
+    required int sensorOrientation,
+    required int w,
+    required int h}) {
+  if (!isIOS) return sensorOrientation;
+  return w > h ? 90 : 0;
 }
 
 class _Notifier {

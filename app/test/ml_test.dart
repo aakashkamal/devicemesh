@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:devicemesh/ml/image_utils.dart';
 import 'package:devicemesh/ml/labels.dart';
 import 'package:devicemesh/ml/models.dart';
+import 'package:devicemesh/sensors/camera_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -28,6 +29,34 @@ void main() {
     final uv = Uint8List.fromList([10, 20, 30, 40, 0, 0]);
     expect(nv12ToNv21(y, 6, uv, 6, 4, 2),
         [1, 2, 3, 4, 5, 6, 7, 8, 20, 10, 40, 30]);
+  });
+
+  test('Android YUV_420_888 with pixel stride 2 becomes packed NV21', () {
+    // 4x2 frame, Y stride 6; U/V planes share an interleaved buffer layout
+    // (pixel stride 2, row stride 6) as on most Android devices.
+    final y = Uint8List.fromList([1, 2, 3, 4, 0, 0, 5, 6, 7, 8, 0, 0]);
+    final u = Uint8List.fromList([10, 0, 30, 0, 0, 0]);
+    final v = Uint8List.fromList([20, 0, 40, 0, 0, 0]);
+    expect(yuv420ToNv21(y, 6, u, v, 6, 2, 4, 2),
+        [1, 2, 3, 4, 5, 6, 7, 8, 20, 10, 40, 30]);
+    // Planar chroma (pixel stride 1).
+    expect(
+        yuv420ToNv21(y, 6, Uint8List.fromList([10, 30]),
+            Uint8List.fromList([20, 40]), 2, 1, 4, 2),
+        [1, 2, 3, 4, 5, 6, 7, 8, 20, 10, 40, 30]);
+  });
+
+  test('camera frame rotation per platform', () {
+    expect(frameRotation(isIOS: false, sensorOrientation: 90, w: 320, h: 240),
+        90);
+    expect(frameRotation(isIOS: false, sensorOrientation: 270, w: 320, h: 240),
+        270);
+    // iOS: frames come pre-rotated to portrait even though the plugin
+    // reports sensorOrientation 90.
+    expect(frameRotation(isIOS: true, sensorOrientation: 90, w: 288, h: 352),
+        0);
+    expect(frameRotation(isIOS: true, sensorOrientation: 90, w: 352, h: 288),
+        90);
   });
 
   test('rotation maps pixels clockwise', () {

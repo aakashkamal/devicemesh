@@ -112,7 +112,7 @@ On iOS, a real iPhone needs your own Apple signing team set in Xcode (`ios/Runne
 2. On other phones choose *Join* and either **scan the QR** (best: carries the key and code), pick the mesh under **Nearby** (NSD; asks for the code), or use **manual address**: host, port (47800) and code.
 3. Accept the camera/mic/compute consents you are happy with.
 
-If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot**, connect the others to it and join with the manual address (the hotspot phone is usually `192.168.43.1` on Android; the Coordinate screen shows the address).
+If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot**, connect the others to it and join with the manual address (read the hotspot phone's address off its Coordinate screen; newer Android versions pick a random subnet, so it is not always `192.168.43.1`).
 
 ## Testing
 
@@ -157,7 +157,7 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 - A benchmark waits for its chosen phones to come back if they all drop out; *Cancel run* stops it, and a cancelled run is not recorded.
 - Live detection is bounded by camera frame rate (default 8 fps, max 30 requested), phone CPU and Wi-Fi; frames beyond capacity are dropped on purpose.
 - All phones must be on the same Wi-Fi (or one's hotspot). No internet relay.
-- iOS: tested only on the Simulator. A real iPhone's camera stream (NV12 frames converted to NV21 in `camera_source.dart`) and frame orientation still need checking on a device, and iOS stops background apps, so an iPhone worker must stay in the foreground.
+- iOS: tested only on the Simulator. A real iPhone's camera stream (NV12 frames converted to NV21 in `camera_source.dart`, capture orientation locked to portrait so frames arrive upright) still needs checking on a device, and iOS stops background apps, so an iPhone worker must stay in the foreground.
 - Static keys, no forward secrecy (see above); no per-user accounts.
 - Models are fixed (detector and audio classifier); custom tasks need new handlers.
 

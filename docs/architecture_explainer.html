@@ -1,0 +1,360 @@
+<title>How DeviceMesh works</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a technical explainer for the project's author, to prepare for judges
+   IDEA the app's own coffee palette and topology, turned into a playable wiring diagram
+   PICTURE the coordinator phone with its parts and three worker phones; scenarios light the path step by step
+   COLOUR warm grey ground, espresso ink, latte for the active parts, roast for live links, red for dead
+   TYPE Inter Tight display + Inter text (the app's own fonts)
+   LAYOUT laptop: diagram left 3/5, step panel right; phone: title, diagram (scrolls sideways), panel */
+:root{color-scheme:light dark;--bg:light-dark(#EDECE9,#15110E);--panel:light-dark(#F8F7F4,#201914);--ink:light-dark(#141414,#F0E9E2);--ink2:light-dark(#57514B,#B7ABA0);--line:light-dark(#CBC5BD,#3D322A);--latte:light-dark(#E8D5BE,#4A3424);--esp:light-dark(#2B1A10,#E8D5BE);--onesp:light-dark(#F5EBDD,#2B1A10);--roast:light-dark(#8B5E3C,#D9A877);--dead:light-dark(#B23A26,#EE7D66)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,4.4vw,46px)}
+h2{font-size:clamp(24px,2.6vw,30px);margin-bottom:6px}
+h3{font-size:18px}
+.lede{color:var(--ink2);max-width:68ch;margin:8px 0 0}
+.top{display:grid;gap:20px;margin-top:20px}
+@media(min-width:980px){.top{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.panel{position:sticky;top:16px}}
+.figbox{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:10px}
+.scroll{overflow-x:auto}
+svg.map{display:block;width:100%;min-width:640px;height:auto}
+svg text{fill:var(--ink);font-family:Inter,sans-serif}
+.n rect{fill:var(--bg);stroke:var(--line);stroke-width:1.2;transition:fill .25s,stroke .25s,opacity .25s}
+.n .t{font:600 13px Inter,sans-serif}.n .s{font-size:11.5px;fill:var(--ink2)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.flabel{font:600 13px "Inter Tight",sans-serif;fill:var(--ink2)}
+.e{fill:none;stroke:var(--line);stroke-width:1.6}
+.el{font-size:11.5px;fill:var(--ink2);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.x{display:none}
+.map.play .n:not(.on){opacity:.38}.map.play .e:not(.on){opacity:.3}
+.n.on rect{fill:var(--latte);stroke:var(--roast);stroke-width:2}
+.e.on{stroke:var(--roast);stroke-width:2.6;stroke-dasharray:7 6;animation:flow .9s linear infinite}
+.x.show{display:inline}
+.n.dead rect,.frame.dead{stroke:var(--dead);stroke-dasharray:5 4}
+.n.dead .t,.n.dead .s{fill:var(--dead)}
+.map.play.cdown .n.cin{opacity:.15}
+.n.promo rect{fill:var(--esp);stroke:var(--esp)}.n.promo .t,.n.promo .s{fill:var(--onesp)}
+@keyframes flow{to{stroke-dashoffset:-26}}
+@media(prefers-reduced-motion:reduce){.e.on{animation:none}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px}
+.tabs{display:flex;flex-wrap:wrap;gap:6px}
+.tabs button,.nav button{font:500 14px Inter,sans-serif;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:9px 14px;min-height:40px;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--esp);color:var(--onesp);border-color:var(--esp)}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--roast);outline-offset:2px}
+.count{color:var(--ink2);font-size:14px;margin:16px 0 4px}
+.steptitle{font-size:22px}
+.concept{margin:6px 0 0;font-size:14px;color:var(--ink2)}.concept strong{color:var(--roast);font-weight:600}
+.steptext{margin:8px 0 10px}
+.file{display:inline-block;font:13px "JetBrains Mono",monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px 8px;overflow-wrap:anywhere}
+.nav{display:flex;gap:8px;margin-top:14px}
+.nav button{flex:1}.nav .next{background:var(--esp);color:var(--onesp);border-color:var(--esp)}
+.nav button:disabled{opacity:.4;cursor:default}
+.quiz{margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+.quiz h3{font-size:16px;margin-bottom:6px}
+details{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;background:var(--bg)}
+summary{cursor:pointer;font-weight:500}
+details p{margin:8px 0 0;color:var(--ink2)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));margin-top:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.card p{margin:6px 0 0;font-size:15px}
+.card .file{margin-top:10px}
+.dec dl{margin:8px 0 0;display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:15px}
+.dec dt{color:var(--ink2)}.dec dd{margin:0}
+pre{margin:10px 0 0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;font:13px/1.5 "JetBrains Mono",monospace;overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin-top:16px;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line)}
+th{font:600 14px Inter,sans-serif;color:var(--ink2)}
+td:first-child{font-weight:600}
+tr:last-child td{border-bottom:0}
+.card ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.card .try{margin-top:10px;font-size:15px;color:var(--ink2)}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:3px 12px}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--ink2);font-weight:500}}
+.foot{color:var(--ink2);font-size:14px}
+</style>
+
+<div class="band"><div class="wrap">
+<h1>How DeviceMesh works</h1>
+<p class="lede">Five things that happen in the mesh, played step by step on the real parts. Each step names its file and the industry term for what it does. Step through, then answer the questions before you open them.</p>
+
+<div class="top">
+<div class="figbox"><div class="scroll">
+<svg class="map" id="map" viewBox="0 0 900 520" role="img" aria-label="A coordinator phone containing UI, security, registry, scheduler, live streams, aggregator, local worker, server and members list, linked over encrypted WebSockets to worker phones A, B and C; discovery and invites on the left; a stranger blocked at the edge.">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g id="edges"></g><g id="nodes"></g>
+</svg></div></div>
+
+<aside class="panel" aria-live="polite">
+<div class="tabs" role="tablist" id="tabs"></div>
+<p class="count" id="count"></p>
+<h3 class="steptitle" id="stitle"></h3>
+<p class="concept">Industry term: <strong id="sk"></strong></p>
+<p class="steptext" id="stext"></p>
+<span class="file" id="sfile"></span>
+<div class="nav"><button id="prev">Back</button><button id="next" class="next">Next step</button></div>
+<div class="quiz"><h3>Predict, then open</h3><div id="quiz"></div></div>
+</aside>
+</div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>The parts and what each one owns</h2>
+<p class="lede">Nine parts. The first eight live in <span class="file">packages/mesh_core</span>, plain Dart with no Flutter, which is why the whole mesh can be tested on a laptop. The app layer wires them to the screen, camera, mic and ML models.</p>
+<div class="grid" id="parts"></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>The seven decisions a judge is likely to ask about</h2>
+<p class="lede">Each one picked a side. Know the alternative and what it cost, and you can defend it.</p>
+<div class="grid" id="decs"></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>The concepts this project teaches</h2>
+<p class="lede">Each row is a standard idea you will meet again at any company that runs servers. The middle column is where you can see it working in DeviceMesh.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Concept</th><th>In DeviceMesh</th><th>Where else you will meet it</th></tr></thead><tbody id="cmap"></tbody></table></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>What this project does not teach you</h2>
+<p class="lede">DeviceMesh keeps no data, runs on one Wi-Fi and has no servers, so most backend work at a startup is not in it. These are the next things to learn, with a small project that teaches each.</p>
+<div class="grid" id="gaps"></div>
+</div></div>
+
+<div class="band"><div class="wrap">
+<h2>The lines where the behaviour lives</h2>
+<p class="lede">You don't need the syntax. Read what each block decides; the comment above it says it in plain words.</p>
+<div class="grid" id="code"></div>
+<p class="foot" style="margin-top:20px">Built from the code at commit 42d93b9 on github.com/aakashkamal/devicemesh. Timings are the defaults in <span class="file">packages/mesh_core/lib/src/config.dart</span>.</p>
+</div></div>
+
+<script>
+{
+const N=[
+{id:'nsd',x:20,y:70,w:160,h:58,t:'Nearby',s:'mDNS advert'},
+{id:'qr',x:20,y:170,w:160,h:58,t:'Invite',s:'QR · Nearby · manual'},
+{id:'att',x:20,y:400,w:160,h:58,t:'Stranger on Wi-Fi',s:'no join code'},
+{id:'ui',x:258,y:58,w:165,h:62,t:'Dashboard UI',s:'topology · Vision · Bench',c:1},
+{id:'sec',x:438,y:58,w:165,h:62,t:'Security',s:'proof · pins · keys',c:1},
+{id:'reg',x:258,y:146,w:165,h:62,t:'Registry',s:'heartbeat 1 s · RTT',c:1},
+{id:'sch',x:438,y:146,w:165,h:62,t:'Scheduler',s:'consent + score',c:1},
+{id:'live',x:258,y:234,w:165,h:62,t:'Live streams',s:'≤2 waiting, drop oldest',c:1},
+{id:'agg',x:438,y:234,w:165,h:62,t:'Aggregator',s:'first result per chunk',c:1},
+{id:'loc',x:258,y:322,w:165,h:62,t:'Local worker',s:'coordinator computes too',c:1},
+{id:'srv',x:438,y:322,w:165,h:62,t:'Server :47800',s:'WebSocket · AES-GCM',c:1},
+{id:'mem',x:258,y:410,w:345,h:62,t:'Members list',s:'ids, addresses, keys, code → every worker',c:1},
+{id:'A',x:680,y:30,w:200,h:110,t:'Phone A',s:'camera · detect',s2:'standby :47800'},
+{id:'B',x:680,y:205,w:200,h:110,t:'Phone B',s:'compute · detect',s2:'standby :47800'},
+{id:'C',x:680,y:380,w:200,h:110,t:'Phone C',s:'mic · sound',s2:'standby :47800'}];
+const E=[
+{id:'e-nsd',d:'M240 99H180',l:'advert',lx:210,ly:90},
+{id:'e-qr',d:'M180 199H240',l:'join',lx:210,ly:190},
+{id:'e-att',d:'M180 429H240',l:'capped',lx:210,ly:420},
+{id:'e-A',d:'M603 342C645 342 640 85 680 85',l:'wss',lx:652,ly:150},
+{id:'e-B',d:'M603 353C645 353 640 260 680 260',l:'wss',lx:652,ly:300},
+{id:'e-C',d:'M603 364C645 364 640 435 680 435',l:'wss',lx:652,ly:410},
+{id:'e-AB',d:'M780 140V205',l:'rejoin',lx:812,ly:176,x:1},
+{id:'e-AC',d:'M880 100C898 100 898 420 880 420',l:'rejoin',lx:868,ly:262,x:1},
+{id:'e-ret',d:'M560 40H680',l:'joins A',lx:620,ly:32,x:1}];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const map=document.getElementById('map');
+document.getElementById('edges').innerHTML=E.map(e=>`<g class="e-g"><path id="${e.id}" class="e${e.x?' x':''}" d="${e.d}"/><text class="el${e.x?' x':''}" data-for="${e.id}" x="${e.lx}" y="${e.ly}" text-anchor="middle">${e.l}</text></g>`).join('');
+document.getElementById('nodes').innerHTML=`<rect id="cf" class="frame" x="240" y="20" width="380" height="480" rx="26"/><text class="flabel" x="258" y="44">Coordinator phone</text>`+
+N.map(n=>`<g class="n${n.c?' cin':''}" id="${n.id}"><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="14"/><text class="t" x="${n.x+14}" y="${n.y+25}">${n.t}</text><text class="s" x="${n.x+14}" y="${n.y+44}">${n.s}</text>${n.s2?`<text class="s" x="${n.x+14}" y="${n.y+62}">${n.s2}</text>`:''}</g>`).join('');
+
+const S=[
+{name:'A phone joins',steps:[
+{t:'The coordinator advertises itself',k:'Service discovery',d:'Starting a mesh opens a server on port 47800 and advertises _devicemesh._tcp on the Wi-Fi with the mesh id, phone name and the coordinator\'s public key. No secret is in the advert.',on:['nsd','srv','e-nsd'],f:'app/lib/services/nsd_discovery.dart'},
+{t:'Phone B gets an invite',k:'Out-of-band trust bootstrap',d:'Scanning the QR gives host, port, public key and the join code. Picking from Nearby gives host, port and key, then you type the code. Manual entry fetches the key from GET /mesh. The code itself never travels over the network.',on:['qr','e-qr','B'],f:'packages/mesh_core/lib/src/security/identity.dart'},
+{t:'HELLO carries a proof, not the code',k:'Challenge–response authentication',d:'B sends HELLO with its own public key, a random nonce, its capabilities and consent, and HMAC(code, B\'s key, coordinator key, B\'s id, nonce). Only someone who knows the code can make that value.',on:['B','e-B','srv','sec'],f:'packages/mesh_core/lib/src/security/crypto.dart:63'},
+{t:'The coordinator checks, pins and derives keys',k:'Trust on first use (TOFU), key derivation',d:'It recomputes the HMAC. If it matches, it pins B\'s id to B\'s public key, so a different key under the same id is refused forever after. X25519 plus the code and both nonces go through HKDF into two AES-256 keys, one per direction.',on:['sec','reg','srv'],f:'packages/mesh_core/lib/src/coordinator/coordinator.dart:724'},
+{t:'B checks the coordinator back',k:'Mutual authentication',d:'PAIR_OK carries a confirmation HMAC that only a coordinator that knows the code can make. B verifies it, so a fake coordinator fails here. Both sides then switch to AES-256-GCM for every frame.',on:['B','e-B','sec'],f:'packages/mesh_core/lib/src/worker/worker.dart'},
+{t:'Capabilities and heartbeat',k:'Health checks, service registry',d:'B sends CAPS (cores, benchmark score, RAM, battery, charging, camera, mic, loaded models) now and every 10 s. The coordinator pings every second and measures round-trip time. B appears in the topology.',on:['reg','ui','e-B','B'],f:'packages/mesh_core/lib/src/coordinator/registry.dart'}],
+q:[['After you rotate the code, an old QR is scanned by a new phone. Does it join?','No. Its proof uses the old code, so it is rejected as unpaired. A phone already pinned still reconnects without the code.'],
+['Someone captures every byte of the join. What do they learn?','Public keys, nonces and an HMAC. Without the code they cannot derive the session keys or forge a proof.']]},
+{name:'A frame gets processed',steps:[
+{t:'Phone A streams its camera',k:'Event streaming',d:'A has Camera consent on, so it accepts SENSOR_START and sends frames (low resolution, about 8 per second) to the coordinator as SENSOR_DATA.',on:['A','e-A','srv'],f:'app/lib/sensors/camera_source.dart'},
+{t:'Live streams keep it fresh',k:'Backpressure, load shedding',d:'Each frame becomes a chunk that requires Compute consent. At most 2 frames per stream wait; when a third arrives, the oldest is dropped. A late frame is worth less than a current one.',on:['live','srv'],f:'packages/mesh_core/lib/src/coordinator/live_stream.dart'},
+{t:'The scheduler filters, then scores',k:'Load balancing (weighted, least-loaded)',d:'Eligible: alive, under 2 chunks in flight, has the consent the chunk needs, has the detect model. Score = benchmark × battery factor ÷ (in flight + 1) ÷ round-trip ms. Highest score wins.',on:['sch','reg','live'],f:'packages/mesh_core/lib/src/coordinator/scheduler.dart:85'},
+{t:'ASSIGN goes to the winner',k:'Work distribution, data locality',d:'Here B wins and runs EfficientDet-Lite0 on its own CPU. The coordinator\'s local worker competes too, and with a round trip of about 1 ms it often wins.',on:['sch','srv','e-B','B','loc'],f:'app/lib/ml/models.dart'},
+{t:'The result comes back and is drawn',k:'Idempotency, deduplication',d:'RESULT returns the boxes. The aggregator keeps the first result per chunk id; the screen draws the boxes on that exact frame and tags it with the phone that computed it.',on:['B','e-B','agg','ui'],f:'app/lib/services/live_controller.dart'}],
+q:[['Your real phone joined, but every frame was computed by the coordinator. Why?','Its round-trip time is about 1 ms against tens of ms over Wi-Fi, so its score is much higher. Phones get work only when the coordinator is busy or its compute is off.'],
+['Everyone turns Compute off. What happens to the camera frames?','No phone is eligible, so frames are dropped. The Vision screen now shows a warning instead of a silent blank preview.']]},
+{name:'A worker dies',steps:[
+{t:'B goes silent',k:'Failure detection',d:'Airplane mode or a crash. The coordinator\'s 1-second heartbeats stop getting answers.',on:['B','e-B','reg'],dead:['B'],f:'packages/mesh_core/lib/src/coordinator/coordinator.dart'},
+{t:'Dead after 3 missed beats',k:'Timeouts, false positives',d:'About 3 s of silence and B is marked dead (red). Time the coordinator itself was frozen is not counted, so a busy coordinator does not falsely kill healthy phones.',on:['reg','ui'],dead:['B'],f:'packages/mesh_core/lib/src/coordinator/registry.dart'},
+{t:'Its unfinished work is requeued',k:'At-least-once delivery, retries',d:'Benchmark chunks B was holding always go back in the queue. Live frames go back only if younger than 1 s, once; older ones are dropped and counted.',on:['sch','live','reg'],dead:['B'],f:'packages/mesh_core/lib/src/coordinator/coordinator.dart'},
+{t:'Others pick it up',k:'Idempotent consumers',d:'The scheduler hands the chunks to A, C or the local worker. If B comes back and sends a late result for a chunk already done, it is ignored. Lost = 0.',on:['sch','srv','e-A','e-C','A','C','loc','agg'],dead:['B'],f:'packages/mesh_core/lib/src/coordinator/aggregator.dart'},
+{t:'B rejoins on its own',k:'Exponential backoff',d:'B retries with backoff from 100 ms up to 5 s. It is pinned, so no code is needed. A phone that stays connected but hangs is caught by the 15 s chunk timeout instead.',on:['B','e-B','reg'],f:'packages/mesh_core/lib/src/worker/worker.dart'}],
+q:[['B returns and sends a result for a chunk C already finished. Is it counted twice?','No. The aggregator accepts only the first result per chunk id; the duplicate is counted and ignored.'],
+['A benchmark is limited to B only, and B never comes back. What happens?','The job waits, since no other phone may take those chunks. Cancel run stops it, and a cancelled run is not saved.']]},
+{name:'The coordinator dies',steps:[
+{t:'Everyone already holds the members list',k:'Replicated membership, hot standby',d:'While running, the coordinator sends every worker the list of members: ids, addresses, standby ports, public keys, the code and an epoch. Each worker also keeps a standby server ready (port 47800 if free).',on:['mem','srv','e-A','e-B','e-C','A','B','C'],f:'packages/mesh_core/lib/src/worker/worker.dart'},
+{t:'The coordinator goes silent',k:'Failure detection',d:'After 3 s without hearing from it, every worker independently starts failover. No phone needs to talk to another to decide.',on:['A','B','C'],dead:['cf'],down:1,f:'packages/mesh_core/lib/src/worker/worker.dart:545'},
+{t:'All sort the same list by id',k:'Deterministic leader election',d:'Each drops the old coordinator, sorts the rest by node id, and walks the list. Same list, same sort, same answer on every phone.',on:['A','B','C'],dead:['cf'],down:1,f:'packages/mesh_core/lib/src/worker/worker.dart:552'},
+{t:'The lowest id promotes itself',k:'Leader election (bully algorithm), epochs / fencing',d:'A is first in the list, so it starts a coordinator on its standby server with epoch + 1, pins everyone from the list and keeps the same code. The app switches A to the coordinator screen.',on:['A'],promo:['A'],dead:['cf'],down:1,f:'app/lib/services/coordinator_controller.dart'},
+{t:'The rest join A',k:'Failover, client reconnection',d:'B and C try the candidates in order and connect to A, which already trusts their keys, so no code entry is needed. The mesh is back in about 5 s.',on:['A','B','C','e-AB','e-AC'],show:['e-AB','e-AC'],promo:['A'],dead:['cf'],down:1,f:'packages/mesh_core/lib/src/worker/worker.dart'},
+{t:'The old coordinator comes back',k:'Split brain, stale leader',d:'When it starts its mesh again it sees A advertising the same mesh id over Nearby, shows "Phone A took over this mesh", and Join makes it a worker of A.',on:['nsd','e-ret','A','ui'],show:['e-AB','e-AC','e-ret'],promo:['A'],f:'app/lib/screens/coordinator_home.dart'}],
+q:[['Why not hold a vote?','Everyone already has the same list, so sorting gives the same winner with zero messages, while the mesh is down and messages are unreliable.'],
+['A benchmark was running on the old coordinator. Does it finish on A?','No. Work in flight on the dead coordinator is not carried over; you start it again on A.']]},
+{name:'A stranger attacks',steps:[
+{t:'Connecting is cheap, staying is not',k:'Rate limiting, DoS protection',d:'Without the code, a connection may send at most 64 KB, counted as the bytes arrive, and must send HELLO within 5 s. Only 16 such connections may be open; more get refused.',on:['att','e-att','srv'],f:'packages/mesh_core/lib/src/transport/capped_socket.dart'},
+{t:'Guessing the code fails',k:'Brute-force resistance, entropy',d:'A HELLO with a guessed code has the wrong HMAC and is rejected as unpaired. The code has 80 random bits, so guessing is hopeless.',on:['att','e-att','srv','sec'],f:'packages/mesh_core/lib/src/security/crypto.dart:63'},
+{t:'Listening gets ciphertext',k:'Authenticated encryption (AEAD)',d:'After pairing every frame is AES-256-GCM. The nonce is the direction plus a sequence number, with separate keys each way, so a nonce never repeats under a key.',on:['srv','sec','e-A','e-B','e-C'],f:'packages/mesh_core/lib/src/security/crypto.dart:154'},
+{t:'Replays and edits are dropped',k:'Replay protection, message integrity',d:'A resent frame has an old sequence number and is dropped and counted. A changed frame fails the GCM check and is dropped. Both show up as counters in the Security sheet.',on:['srv','sec'],f:'packages/mesh_core/lib/src/protocol/codec.dart:90'},
+{t:'Consent is enforced on the phone',k:'Least privilege, defence in depth',d:'Even a paired coordinator cannot start a camera or mic: the worker refuses a sensor its owner has not allowed. What a stranger can still see is the Nearby advert (name, random id, mesh id, public key) and traffic sizes.',on:['A','B','C','nsd'],f:'packages/mesh_core/lib/src/worker/worker.dart'}],
+q:[['An attacker knows the coordinator\'s public key. Does that help?','No. The key is public by design; joining needs a proof made with the code.'],
+['An attacker reuses B\'s node id with its own key. What happens?','Rejected. B\'s id is pinned to B\'s key, and a different key under that id is refused.']]}];
+
+const P=[
+['Discovery','Advertises and finds meshes on the Wi-Fi; prefers a real LAN address; spots a coordinator that took over.','app/lib/services/nsd_discovery.dart'],
+['Pairing and security','Join code proof and confirmation, X25519 + HKDF session keys, key pinning, code rotation.','packages/mesh_core/lib/src/security/'],
+['Transport','One WebSocket per phone: JSON header plus binary body, encryption, replay guard, 64 KB cap before pairing.','packages/mesh_core/lib/src/transport/'],
+['Registry and heartbeat','Who is alive, their round trip, caps and consent; marks dead after 3 missed beats and requeues their work.','packages/mesh_core/lib/src/coordinator/registry.dart'],
+['Scheduler','For each chunk: filter by alive, load, consent, model; then pick the best score.','packages/mesh_core/lib/src/coordinator/scheduler.dart'],
+['Live streams','Turns camera and mic frames into chunks; keeps 2 waiting at most; drops stale frames.','packages/mesh_core/lib/src/coordinator/live_stream.dart'],
+['Aggregator and metrics','First result per chunk id wins; ordered results; p50/p95 latency; CSV export.','packages/mesh_core/lib/src/coordinator/aggregator.dart'],
+['Worker','Runs handlers (detect, sound, sim), streams only consented sensors, reconnects, and takes over if it is the lowest id.','packages/mesh_core/lib/src/worker/worker.dart'],
+['App layer','Riverpod controllers connect mesh_core to screens, camera, mic and the TFLite models.','app/lib/services/']];
+
+const D=[
+['A hub, not a full mesh','Every phone talks only to the coordinator.','Every phone connected to every other.','One place sees all the load, so scheduling is one decision; n links instead of n(n−1)/2; ordering and duplicate checks stay simple.','The hub is a single point of failure and a bandwidth bottleneck. Takeover covers the first.','Centralised coordinator (hub-and-spoke) vs peer-to-peer','Most startup backends (one API server or primary database), Kubernetes control plane; peer-to-peer: BitTorrent','If you had 500 phones, what breaks first and how would you change the design?','The hub\'s bandwidth and CPU. You would shard: several coordinators each owning a group, or let workers send results to each other while only scheduling stays central.'],
+['A score, not round-robin','benchmark × battery ÷ (in flight + 1) ÷ round trip.','Hand chunks out in turn.','Fast, charged, idle, nearby phones finish soonest; a phone under 15% battery is nearly excluded.','The coordinator\'s own 1 ms round trip makes it win most live frames.','Weighted / least-loaded load balancing','Nginx and HAProxy least-connections, Kubernetes pod scheduling, AWS load balancers','Round-robin is simpler. When is it actually better?','When all workers are identical and requests are similar in cost: it needs no measurements and cannot be skewed by stale data.'],
+['Heartbeats, not socket errors','1 s ping, dead after 3 misses.','Wait for the connection to report an error.','On Wi-Fi a vanished phone\'s connection can look open for minutes; 3 s keeps the stream moving.','False alarms if the coordinator itself stalls, fixed by not counting its own stalls.','Failure detection with timeouts','Kubernetes liveness probes, load-balancer health checks, ZooKeeper and etcd sessions','How do you pick the timeout?','Trade detection speed against false alarms: shorter finds failures faster but kills slow-but-alive nodes. Base it on measured delays plus a margin.'],
+['Prove the code, never send it','HMAC proof from the worker, confirmation from the coordinator.','Send the code, or a plain hash of it.','Sniffing a join reveals nothing; the proof binds both keys, so a man in the middle cannot swap them; both sides prove they know the code.','Anyone who knows the code can join. It is the one secret.','Challenge–response with a pre-shared key (PSK)','WPA2/WPA3 Wi-Fi passwords, Bluetooth pairing, HMAC-signed API requests (AWS SigV4)','Why include both public keys in the proof?','It binds the proof to those exact keys, so a man in the middle who swaps a key makes the proof fail.'],
+['Two keys and a counter in every nonce','One AES key per direction; nonce = direction + sequence.','One shared key both ways.','AES-GCM fails badly if a nonce repeats under one key; this makes repeats impossible, and the same counter powers the replay guard.','A message cannot be resent with the same number; the mesh requeues work instead of resending frames.','Authenticated encryption (AEAD) with nonce discipline','TLS 1.3 (separate keys per direction, sequence-number nonces), Signal, WireGuard','What actually goes wrong if a nonce repeats in AES-GCM?','An attacker can learn the XOR of the two messages and can forge new messages that pass the integrity check.'],
+['Lowest id takes over, no election','Each worker sorts the same members list.','A voting round between survivors.','Same list, same answer, zero messages, even while the network is shaky.','If the Wi-Fi splits in two, each half can pick a coordinator. A returning coordinator is offered Join instead of fighting.','Leader election (bully algorithm), epochs / fencing tokens','Kafka controller, Kubernetes leader leases, Raft and Paxos (the voting versions), database failover','How would you prevent split brain properly?','Require a majority (quorum) to elect a leader, as Raft does: a minority side cannot elect anyone. The cost is that a 2-phone mesh cannot fail over at all.'],
+['Live frames drop, batch chunks never','≤2 waiting frames, oldest dropped; batch chunks requeued until done.','Queue everything.','A 2-second-old frame is useless, but a benchmark must be complete: lost = 0.','Live frame rate falls to what the mesh can process.','Backpressure and load shedding vs guaranteed delivery','Video calls (Zoom drops late frames), Kafka (keeps everything), APIs returning 429/503 under load','Name a feature where dropping is wrong and one where queueing is wrong.','Payments must never drop, so queue and retry. A live cursor or video frame must never queue, since old data is worse than none.']];
+
+const K=[
+['Who gets the next chunk','packages/mesh_core/lib/src/coordinator/scheduler.dart:85',
+`// Charging = full credit; under 15% = almost none.
+// Busy phones and far-away phones score lower.
+double scoreFor(NodeRecord n, {int extraInflight = 0}) {
+  final c = n.caps;
+  final double battery;
+  if (c.charging) {
+    battery = 1.0;
+  } else if (c.batteryPct &lt; 15) {
+    battery = 0.05;
+  } else {
+    battery = (c.batteryPct / 100).clamp(0.2, 1.0);
+  }
+  final inflight = n.inflight.length + extraInflight;
+  return c.benchScore * battery / (inflight + 1) / (n.rttMs &lt; 1 ? 1 : n.rttMs);
+}`],
+['Who may get it at all','packages/mesh_core/lib/src/coordinator/scheduler.dart:100',
+`// Alive, allowed for this job, not overloaded,
+// owner allowed it, and has the right model.
+bool isEligible(NodeRecord n, Chunk c, {int extraInflight = 0}) {
+  if (n.status != NodeStatus.alive) return false;
+  final allow = c.allowedNodes;
+  if (allow != null &amp;&amp; !allow.contains(n.id)) return false;
+  if (n.inflight.length + extraInflight &gt;=
+      (n.maxInflight ?? config.maxInflightPerNode)) {
+    return false;
+  }
+  if (!c.requires.every(n.consent.allows)) return false;
+  return c.kind == 'sim' || n.caps.models.contains(c.kind);
+}`],
+['Proving the code without sending it','packages/mesh_core/lib/src/security/crypto.dart:63',
+`// HMAC keyed by the join code over both public keys,
+// the node id and a fresh nonce.
+static Future&lt;Uint8List&gt; proof({
+  required String code,
+  required List&lt;int&gt; workerPub,
+  required List&lt;int&gt; coordinatorPub,
+  required String nodeId,
+  required List&lt;int&gt; nonce,
+}) =&gt;
+    hmac(utf8.encode(_canon(code)),
+        _cat([workerPub, coordinatorPub, utf8.encode(nodeId), nonce]));`],
+['Refusing replays','packages/mesh_core/lib/src/protocol/codec.dart:95',
+`// Each peer's sequence must keep rising.
+// Anything not newer is a replay or out of order.
+bool accept(String peer, int seq) {
+  final last = _last[peer];
+  if (last != null &amp;&amp; seq &lt;= last) return false;
+  _last[peer] = seq;
+  return true;
+}`],
+['Choosing the new coordinator','packages/mesh_core/lib/src/worker/worker.dart:559',
+`// Everyone except the dead coordinator, sorted by id.
+// First in line promotes; everyone else joins it.
+final cands = [
+  for (final m in _members!)
+    if (m.id != oldId &amp;&amp; m.id != nodeId) m,
+  MemberInfo(nodeId, null, _standby?.port, _identity!.publicKeyB64),
+]..sort((a, b) =&gt; a.id.compareTo(b.id));
+for (final c in cands) {
+  if (_stopped) return;
+  if (c.id == nodeId) {
+    await _promote(cands);
+    return;
+  }
+  if (c.host == null || c.port == null) continue;
+  if (await _tryJoin(c)) {`]];
+
+document.getElementById('parts').innerHTML=P.map(p=>`<div class="card"><h3>${esc(p[0])}</h3><p>${esc(p[1])}</p><span class="file">${esc(p[2])}</span></div>`).join('');
+document.getElementById('decs').innerHTML=D.map(d=>`<div class="card dec"><h3>${esc(d[0])}</h3><dl><dt>Chose</dt><dd>${esc(d[1])}</dd><dt>Instead of</dt><dd>${esc(d[2])}</dd><dt>Why</dt><dd>${esc(d[3])}</dd><dt>Cost</dt><dd>${esc(d[4])}</dd><dt>Known as</dt><dd><strong>${esc(d[5])}</strong></dd><dt>Also in</dt><dd>${esc(d[6])}</dd></dl><details><summary>Interview: ${esc(d[7])}</summary><p>${esc(d[8])}</p></details></div>`).join('');
+document.getElementById('code').innerHTML=K.map(k=>`<div class="card"><h3>${esc(k[0])}</h3><span class="file">${esc(k[1])}</span><pre><code>${k[2]}</code></pre></div>`).join('');
+
+const C=[
+['Service discovery','Coordinator advertises over mDNS; phones browse Nearby','Kubernetes DNS, Consul, AirPlay and printers on your Wi-Fi'],
+['Health checks and failure detection','1 s heartbeat, dead after 3 misses','Load balancers, Kubernetes liveness probes'],
+['Load balancing','Score = speed × battery ÷ load ÷ round trip','Nginx, HAProxy, cloud load balancers'],
+['Backpressure and load shedding','At most 2 waiting frames, oldest dropped','Video calls, rate-limited APIs (429), queues with limits'],
+['Retries and at-least-once delivery','Dead phone\'s chunks requeued until done','Message queues (SQS, Kafka consumers), background jobs'],
+['Idempotency','First result per chunk id wins; duplicates ignored','Stripe idempotency keys, safe retries of any POST'],
+['Exponential backoff','Reconnect after 100 ms, doubling to 5 s','Every SDK retry policy, AWS client libraries'],
+['Leader election and failover','Lowest id becomes coordinator','Kafka, etcd/Raft, database primary failover'],
+['Split brain and fencing','Epoch + 1 on takeover; returning coordinator offered Join','Distributed databases, Kubernetes leases'],
+['Authenticated key exchange','X25519 + HKDF keys bound to the join code','TLS, SSH, Signal, WireGuard'],
+['Trust on first use and pinning','Node id pinned to its key at first join','SSH known_hosts, certificate pinning in mobile apps'],
+['Replay protection','Sequence numbers must keep rising','Signed API requests with nonces or timestamps, OAuth'],
+['Rate limiting and DoS protection','64 KB before pairing, 16 unpaired connections max','API gateways, Cloudflare, login attempt limits'],
+['Least privilege and consent','Each phone allows camera, mic and compute separately','OAuth scopes, mobile app permissions, IAM roles'],
+['Separation of core and UI','mesh_core is plain Dart, testable without phones','Hexagonal / clean architecture, a backend that is not tied to its web framework'],
+['Architecture decision records','The decision cards above','Design docs and ADRs at most engineering teams']];
+const G=[
+['Data',['Databases, schemas, indexes','Transactions and consistency','Caching (Redis) and cache invalidation','Migrations'],'Build a small booking API on Postgres where two people must not book the same slot.'],
+['Scale',['Stateless services behind a load balancer','Queues between services','Horizontal scaling and sharding','CDNs'],'Put the booking API in two copies behind a load balancer and add a job queue for emails.'],
+['Running in production',['Logging, metrics, alerts','CI/CD and automated tests on every push','Deploys and rollbacks','Incident write-ups'],'Deploy it with a CI pipeline, add an uptime alert, then break it on purpose and write up what happened.'],
+['APIs and product',['REST and API versioning','Auth with users and sessions','Measuring whether users get value','Shipping small and iterating'],'Give it real users for a week and track one number that tells you whether it helps them.']];
+document.getElementById('cmap').innerHTML=C.map(c=>`<tr><td data-l="Concept">${esc(c[0])}</td><td data-l="In DeviceMesh">${esc(c[1])}</td><td data-l="Where else">${esc(c[2])}</td></tr>`).join('');
+document.getElementById('gaps').innerHTML=G.map(g=>`<div class="card"><h3>${esc(g[0])}</h3><ul>${g[1].map(x=>`<li>${esc(x)}</li>`).join('')}</ul><p class="try">Try: ${esc(g[2])}</p></div>`).join('');
+
+let si=0,st=0;
+const $=id=>document.getElementById(id);
+function tabs(){$('tabs').innerHTML=S.map((s,i)=>`<button role="tab" aria-selected="${i===si}" data-i="${i}">${esc(s.name)}</button>`).join('')}
+function render(){
+  const sc=S[si],s=sc.steps[st];
+  map.classList.add('play');
+  map.classList.toggle('cdown',!!s.down);
+  map.querySelectorAll('.n,.e').forEach(el=>{el.classList.remove('on','dead','promo','show')});
+  map.querySelectorAll('.el.x').forEach(el=>el.classList.remove('show'));
+  $('cf').classList.toggle('dead',(s.dead||[]).includes('cf'));
+  (s.on||[]).forEach(id=>{const el=$(id);if(el)el.classList.add('on')});
+  (s.dead||[]).forEach(id=>{const el=$(id);if(el&&id!=='cf')el.classList.add('dead')});
+  (s.promo||[]).forEach(id=>{const el=$(id);if(el)el.classList.add('promo')});
+  (s.show||[]).forEach(id=>{const el=$(id);if(el)el.classList.add('show');const l=map.querySelector(`[data-for="${id}"]`);if(l)l.classList.add('show')});
+  $('count').textContent=`Step ${st+1} of ${sc.steps.length}`;
+  $('stitle').textContent=s.t;$('sk').textContent=s.k;$('stext').textContent=s.d;$('sfile').textContent=s.f;
+  $('prev').disabled=st===0;
+  $('next').textContent=st===sc.steps.length-1?(si<S.length-1?'Next scenario':'Start again'):'Next step';
+}
+function quiz(){$('quiz').innerHTML=S[si].q.map(q=>`<details><summary>${esc(q[0])}</summary><p>${esc(q[1])}</p></details>`).join('')}
+function go(i){si=i;st=0;tabs();quiz();render()}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)go(+b.dataset.i)});
+$('prev').addEventListener('click',()=>{if(st>0){st--;render()}});
+$('next').addEventListener('click',()=>{if(st<S[si].steps.length-1){st++;render()}else go((si+1)%S.length)});
+document.addEventListener('keydown',e=>{if(e.target.closest('input,textarea'))return;if(e.key==='ArrowRight')$('next').click();if(e.key==='ArrowLeft')$('prev').click()});
+go(0);
+}
+</script>

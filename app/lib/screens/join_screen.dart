@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:mesh_core/mesh_core.dart';
@@ -157,14 +158,15 @@ class _JoinScreenState extends ConsumerState<JoinScreen> {
                 child: Entrance(index: i, child: _MeshRow(t: s.meshes[i], onTap: () => showCodeSheet(context, s.meshes[i], _connect))),
               )
           else if (s.timedOut)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
               child: EmptyState(
                 icon: LucideIcons.radar,
                 compact: true,
                 title: 'No meshes found',
                 message:
-                    'Same Wi-Fi? Some routers block devices from seeing each other — try a phone hotspot.',
+                    'Same Wi-Fi? Some routers block devices from seeing each other — try a phone hotspot.'
+                    '${defaultTargetPlatform == TargetPlatform.iOS ? ' On iPhone, check Settings › Privacy & Security › Local Network.' : ''}',
               ),
             )
           else if (!s.timedOut) ...[

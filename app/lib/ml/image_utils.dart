@@ -133,3 +133,22 @@ Uint8List nv12ToNv21(
   }
   return out;
 }
+
+/// Converts YUV_420_888 planes (with row and pixel strides) to tightly packed
+/// NV21, for Android devices that ignore the NV21 stream request.
+Uint8List yuv420ToNv21(Uint8List y, int yStride, Uint8List u, Uint8List v,
+    int uvStride, int uvPixelStride, int w, int h) {
+  final out = Uint8List(w * h + 2 * (w ~/ 2) * (h ~/ 2));
+  for (var r = 0; r < h; r++) {
+    out.setRange(r * w, r * w + w, y, r * yStride);
+  }
+  var o = w * h;
+  for (var r = 0; r < h ~/ 2; r++) {
+    for (var c = 0; c < w ~/ 2; c++) {
+      final i = r * uvStride + c * uvPixelStride;
+      out[o++] = v[i];
+      out[o++] = u[i];
+    }
+  }
+  return out;
+}
