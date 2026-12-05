@@ -25,6 +25,21 @@ class SoundLabel {
   final double score;
 }
 
+/// The phone to take over [sensor] ('camera' or 'mic') from [without]: alive,
+/// has the sensor and shares it; one that is not [avoid] (the other stream's
+/// phone in a scene) if there is one.
+NodeView? pickSensorPhone(List<NodeView> nodes, String sensor,
+    {required String without, String? avoid}) {
+  bool ok(NodeView n) =>
+      n.id != without &&
+      n.alive &&
+      (sensor == 'camera'
+          ? n.caps.hasCamera && n.consent.camera
+          : n.caps.hasMic && n.consent.mic);
+  final options = nodes.where(ok);
+  return options.where((n) => n.id != avoid).firstOrNull ?? options.firstOrNull;
+}
+
 class LiveState {
   const LiveState({
     this.starting = false,
@@ -104,6 +119,13 @@ abstract class LiveController extends Notifier<LiveState> {
   bool _converting = false;
   int _lastSeq = -1;
 
+  /// Sensor params of the current stream, to restart it on another phone.
+  Map<String, dynamic> _extra = const {};
+
+  /// Reasons a stream ends because its sensor went away, not because anyone
+  /// pressed Stop: the stream then moves to another phone sharing the sensor.
+  static const _sensorGone = {'consent', 'node_dead', 'node_left'};
+
   @override
   LiveState build() {
     ref.onDispose(() => _tick?.cancel());
@@ -117,6 +139,7 @@ abstract class LiveController extends Notifier<LiveState> {
     final c = _cc.coordinator;
     if (c == null || state.running || state.starting) return;
     state = LiveState(starting: true, nodeId: nodeId);
+    _extra = extra;
     try {
       final s = _s = await c.startSensorStream(
           sensorNodeId: nodeId,
@@ -133,6 +156,10 @@ abstract class LiveController extends Notifier<LiveState> {
         _tick?.cancel();
         _sub?.cancel();
         _s = null;
+        if (_sensorGone.contains(reason)) {
+          _sensorWentAway(nodeId, reason);
+          return;
+        }
         // Rates describe "now": a stopped stream has none. p95 and dropped
         // stay as the summary of the run that just ended.
         state = state.copyWith(
@@ -153,6 +180,32 @@ abstract class LiveController extends Notifier<LiveState> {
 
   Future<void> stop() async {
     await _s?.stop();
+  }
+
+  /// The phone providing the sensor stopped sharing it, went offline or left.
+  /// Its last picture is not kept on screen (the owner may have withdrawn it),
+  /// and the stream carries on from another phone that shares the sensor,
+  /// preferring one that is not already the other stream's sensor.
+  Future<void> _sensorWentAway(String oldId, String reason) async {
+    final old = state.frame;
+    state = LiveState(
+        nodeId: oldId, stopReason: reason, p95: state.p95, dropped: state.dropped);
+    Future.delayed(const Duration(milliseconds: 200), () => old?.dispose());
+    // The other stream of a scene (camera vs mic) keeps its phone if possible.
+    final busy = ref.read(this is VisionController ? soundProvider : visionProvider).nodeId;
+    final next = pickSensorPhone(ref.read(coordinatorProvider).nodes, sensor,
+        without: oldId, avoid: busy);
+    if (next == null) return;
+    final from = _cc.nameOf(oldId);
+    final what = sensor == 'camera' ? 'Camera' : 'Mic';
+    final why = switch (reason) {
+      'consent' => '$from stopped sharing',
+      'node_dead' => '$from went offline',
+      _ => '$from left the mesh',
+    };
+    _cc.addScene('$what moved to ${next.name}: $why', LogKind.info, 'move',
+        '$what moved to ${next.name}', why);
+    await start(next.id, extra: _extra);
   }
 
   void _poll(LiveStream s) {

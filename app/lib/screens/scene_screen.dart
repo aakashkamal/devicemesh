@@ -444,8 +444,11 @@ class _TimelineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cam = e.source == 'camera', mic = e.source == 'mic', sentry = e.source == 'sentry';
+    final move = e.source == 'move';
     final String? how = e.source == null
         ? null
+        : move
+            ? e.sensorName
         : sentry
             ? '${e.sensorName} · ${e.computedName}'
         : e.sensorName == null
@@ -471,7 +474,9 @@ class _TimelineRow extends StatelessWidget {
           child: Icon(
               sentry
                   ? LucideIcons.shieldCheck
-                  : cam
+                  : move
+                      ? LucideIcons.arrowLeftRight
+                      : cam
                       ? LucideIcons.camera
                       : (mic ? LucideIcons.mic : LucideIcons.zap),
               size: 15,
