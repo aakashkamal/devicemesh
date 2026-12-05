@@ -385,8 +385,17 @@ class CoordinatorController extends Notifier<CoordinatorState> {
   }
 
   /// Adds a scene-timeline entry (max 100).
-  void addScene(String text, [LogKind kind = LogKind.info]) {
-    final l = [SceneEntry(DateTime.now(), text, kind), ...state.scene];
+  void addScene(String text,
+      [LogKind kind = LogKind.info,
+      String? source,
+      String? what,
+      String? sensorName,
+      String? computedName]) {
+    final l = [
+      SceneEntry(DateTime.now(), text, kind,
+          source: source, what: what, sensorName: sensorName, computedName: computedName),
+      ...state.scene
+    ];
     state = state.copyWith(scene: l.take(100).toList());
   }
 

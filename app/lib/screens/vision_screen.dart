@@ -137,16 +137,21 @@ class StatsRow extends StatelessWidget {
 
 /// Per-node share of frames in the last 10 s.
 class ShareBar extends StatelessWidget {
-  const ShareBar({super.key, required this.share, required this.names});
+  const ShareBar(
+      {super.key,
+      required this.share,
+      required this.names,
+      this.title = 'Who processed frames · last 10 s'});
   final Map<String, int> share;
   final String Function(String) names;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
     final total = share.values.fold<int>(0, (a, b) => a + b);
     final entries = share.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Who processed frames · last 10 s', style: T.caption()),
+      Text(title, style: T.caption()),
       const SizedBox(height: 8),
       ClipRRect(
         borderRadius: BorderRadius.circular(4),
@@ -224,8 +229,8 @@ class _FramePainter extends CustomPainter {
   bool shouldRepaint(_FramePainter o) => o.image != image || o.dets != dets;
 }
 
-class _NodeTag extends StatelessWidget {
-  const _NodeTag({required this.name, required this.id});
+class NodeTag extends StatelessWidget {
+  const NodeTag({super.key, required this.name, required this.id});
   final String name, id;
   @override
   Widget build(BuildContext context) {
@@ -244,8 +249,47 @@ class _NodeTag extends StatelessWidget {
               style: T.chip(Colors.white).copyWith(fontSize: 12)),
         ),
         const SizedBox(width: 6),
-        Text(name, style: T.chip()),
+        Flexible(
+            child: Text(name, style: T.chip(), maxLines: 1, overflow: TextOverflow.ellipsis)),
       ]),
+    );
+  }
+}
+
+/// The camera frame with its detection boxes and the phone that computed it.
+class LiveFrame extends StatelessWidget {
+  const LiveFrame({super.key, required this.v, required this.name});
+  final LiveState v;
+  final String Function(String) name;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassSurface(
+      padding: const EdgeInsets.all(6),
+      radius: R.tile,
+      child: AspectRatio(
+        aspectRatio: 3 / 4,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(R.tile - 6),
+          child: v.frame == null
+              ? (v.starting || v.running
+                  ? const SkeletonGlass(radius: 0)
+                  : Container(
+                      color: C.ink.withValues(alpha: 0.9),
+                      alignment: Alignment.center,
+                      child: const Icon(LucideIcons.camera, color: Colors.white54, size: 32)))
+              : Stack(fit: StackFit.expand, children: [
+                  CustomPaint(painter: _FramePainter(v.frame, v.detections)),
+                  if (v.computedBy != null)
+                    // Bottom-left: detection labels sit above their boxes, so
+                    // the top edge is where they collide.
+                    Positioned(
+                        left: 10,
+                        bottom: 10,
+                        child: NodeTag(name: name(v.computedBy!), id: v.computedBy!)),
+                ]),
+        ),
+      ),
     );
   }
 }
@@ -267,7 +311,9 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
     final top = MediaQuery.paddingOf(context).top;
     final remote = cs.nodes.where((n) => n.alive && n.id != _localId(cs)).toList();
     final cams = remote.where((n) => n.caps.hasCamera && n.consent.camera).toList();
-    final sel = v.nodeId ?? (cams.any((n) => n.id == _sel) ? _sel : cams.firstOrNull?.id);
+    final sel = (v.running || v.starting)
+        ? v.nodeId
+        : (cams.any((n) => n.id == _sel) ? _sel : cams.firstOrNull?.id);
     String name(String id) =>
         cs.nodes.where((n) => n.id == id).firstOrNull?.name ?? 'A phone';
 
@@ -300,7 +346,7 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
               locked: v.running || v.starting,
               onSelect: (id) => setState(() => _sel = id)),
           const SizedBox(height: Sp.s12),
-          Entrance(child: _live(v, cs, name)),
+          Entrance(child: LiveFrame(v: v, name: name)),
           const SizedBox(height: Sp.s12),
           if (!cs.canCompute)
             const Padding(
@@ -346,36 +392,6 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
   }
 
   String _localId(CoordinatorState cs) => ref.read(coordinatorProvider.notifier).localId;
-
-  Widget _live(LiveState v, CoordinatorState cs, String Function(String) name) {
-    return GlassSurface(
-      padding: const EdgeInsets.all(6),
-      radius: R.tile,
-      child: AspectRatio(
-        aspectRatio: 3 / 4,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(R.tile - 6),
-          child: v.frame == null
-              ? (v.starting || v.running
-                  ? const SkeletonGlass(radius: 0)
-                  : Container(
-                      color: C.ink.withValues(alpha: 0.9),
-                      alignment: Alignment.center,
-                      child: const Icon(LucideIcons.camera, color: Colors.white54, size: 32)))
-              : Stack(fit: StackFit.expand, children: [
-                  CustomPaint(painter: _FramePainter(v.frame, v.detections)),
-                  if (v.computedBy != null)
-                    // Bottom-left: detection labels sit above their boxes, so
-                    // the top edge is where they collide.
-                    Positioned(
-                        left: 10,
-                        bottom: 10,
-                        child: _NodeTag(name: name(v.computedBy!), id: v.computedBy!)),
-                ]),
-        ),
-      ),
-    );
-  }
 }
 
 class SoundScreen extends ConsumerStatefulWidget {
@@ -397,7 +413,9 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
     final local = ref.read(coordinatorProvider.notifier).localId;
     final remote = cs.nodes.where((n) => n.alive && n.id != local).toList();
     final mics = remote.where((n) => n.caps.hasMic && n.consent.mic).toList();
-    final sel = v.nodeId ?? (mics.any((n) => n.id == _sel) ? _sel : mics.firstOrNull?.id);
+    final sel = (v.running || v.starting)
+        ? v.nodeId
+        : (mics.any((n) => n.id == _sel) ? _sel : mics.firstOrNull?.id);
     String name(String id) =>
         cs.nodes.where((n) => n.id == id).firstOrNull?.name ?? 'A phone';
     return ListView(
@@ -439,7 +457,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
                 Text(v.running ? 'Listening' : 'Not listening', style: T.title18()),
                 const Spacer(),
                 if (v.computedBy != null && v.running)
-                  _NodeTag(name: name(v.computedBy!), id: v.computedBy!),
+                  NodeTag(name: name(v.computedBy!), id: v.computedBy!),
               ]),
               const SizedBox(height: 16),
               if (v.starting)
@@ -448,7 +466,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
                 Text(v.running ? 'Quiet right now.' : 'Start to hear what the room hears.',
                     style: T.body14(C.ink2))
               else
-                for (final l in v.labels) _LabelRow(l: l),
+                for (final l in v.labels) SoundLabelRow(l: l),
             ]),
           ),
           const SizedBox(height: Sp.s12),
@@ -488,8 +506,8 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
   }
 }
 
-class _LabelRow extends StatelessWidget {
-  const _LabelRow({required this.l});
+class SoundLabelRow extends StatelessWidget {
+  const SoundLabelRow({super.key, required this.l});
   final SoundLabel l;
   @override
   Widget build(BuildContext context) {

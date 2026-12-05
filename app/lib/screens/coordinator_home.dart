@@ -16,8 +16,9 @@ class CoordinatorHome extends ConsumerWidget {
       {super.key,
       required this.onBench,
       required this.onVision,
-      required this.onSound});
-  final VoidCallback onBench, onVision, onSound;
+      required this.onSound,
+      required this.onScene});
+  final VoidCallback onBench, onVision, onSound, onScene;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -172,6 +173,36 @@ class CoordinatorHome extends ConsumerWidget {
             onTap: () => showSecuritySheet(context),
           ),
         ]),
+        const SizedBox(height: Sp.s12),
+        Entrance(
+          index: 6,
+          child: Pressable(
+            onTap: onScene,
+            semanticLabel: 'Open Mesh Scene',
+            child: GlassSurface(
+              padding: const EdgeInsets.all(16),
+              child: Row(children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: const BoxDecoration(color: C.ink, shape: BoxShape.circle),
+                  child: const Icon(LucideIcons.layers, size: 20, color: Colors.white),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Mesh Scene', style: T.title18()),
+                    const SizedBox(height: 2),
+                    Text('Camera on one phone, mic on another, one app',
+                        style: T.caption(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                const SizedBox(width: 8),
+                const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+              ]),
+            ),
+          ),
+        ),
       ],
     );
   }

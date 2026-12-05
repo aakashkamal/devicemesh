@@ -137,10 +137,21 @@ class BenchState {
 enum CoordPhase { idle, starting, running, error }
 
 class SceneEntry {
-  const SceneEntry(this.at, this.text, this.kind);
+  const SceneEntry(this.at, this.text, this.kind,
+      {this.source, this.what, this.sensorName, this.computedName});
   final DateTime at;
   final String text;
   final LogKind kind;
+
+  /// 'camera' or 'mic' when a live stream produced this entry, else null.
+  final String? source;
+
+  /// The bare event ("cup appeared", "Speech") without the phone suffix.
+  final String? what;
+
+  /// The phone whose sensor captured it and the phone that computed it,
+  /// resolved to names when the entry was made (phones may leave later).
+  final String? sensorName, computedName;
 }
 
 class PairedNode {

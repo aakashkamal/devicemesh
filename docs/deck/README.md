@@ -20,7 +20,7 @@ It was built as a claude.ai "Slides" artifact (16:9, 1920x1080 per slide). These
 | Old asset URL in slides | File in this repo | Used on |
 |---|---|---|
 | `/_blob/0a7ca6c686a25b3a5db0e50028c0af83` | `docs/screens/coordinator_live.png` | cover |
-| `/_blob/c92583f4c7d7525fbf3fc230546407c0` | `docs/screens/vision_live.png` | solution |
+| `/_blob/c92583f4c7d7525fbf3fc230546407c0` | `docs/screens/scene_live.png` | solution |
 | `/_blob/ca6ff7c76013def17c8c7590595e0719` | `docs/screens/security_sheet.png` | security |
 
 (`bench_done.png`, `worker_camera.png`, `invite_sheet.png` and `role.png` were uploaded too but are not used yet.)
@@ -36,5 +36,4 @@ PowerPoint from the text.
 ## Still to update after the phone re-test
 - Results slide (`slides/results.html`) and the README table: replace with the new numbers if the re-test
   differs (the scheduler changed, so live Vision may now use both phones).
-- If Mesh Scene is built: add one slide or one card on `slides/solution.html` showing it (camera on one
-  phone + microphone on another + both phones computing, one timeline).
+- Mesh Scene: done (card on `slides/solution.html`, screenshot `docs/screens/scene_live.png`).

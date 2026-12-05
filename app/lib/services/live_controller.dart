@@ -7,6 +7,7 @@ import 'package:mesh_core/mesh_core.dart';
 
 import '../ml/image_utils.dart';
 import 'coordinator_controller.dart';
+import 'models.dart';
 
 class Detection {
   const Detection(this.label, this.score, this.box);
@@ -182,7 +183,9 @@ abstract class LiveController extends Notifier<LiveState> {
     final last = _seen[key];
     _seen[key] = now;
     if (last == null || now - last > 4000) {
-      _cc.addScene('$text (${_cc.nameOf(nodeId)})');
+      final by = _cc.nameOf(nodeId);
+      final from = state.nodeId == null ? null : _cc.nameOf(state.nodeId!);
+      _cc.addScene('$text ($by)', LogKind.info, sensor, text, from, by);
     }
   }
 

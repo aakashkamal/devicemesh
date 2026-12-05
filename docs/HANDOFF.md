@@ -95,8 +95,17 @@ tools/check.sh             # full gate; on macOS the screen goldens are compared
 - Docs: README "What it does" bullet; deck: add a card to `docs/deck/slides/solution.html` (or a new slide after it);
   `docs/demo_script.md`: replace the 4:00 Sound row with a Mesh Scene moment.
 
-**Accept when** on the two real phones (camera on the M13, mic on the OnePlus, both computing) the scene runs 2
-minutes with both streams live, the timeline shows vision and sound events labelled by phone, and Stop ends both.
+**Accept when** on four real phones (A = coordinator + compute, the fastest phone; B = camera sharing; C = microphone
+sharing; D = compute only; all four computing) the scene runs 2+ minutes with camera from B and mic from C both
+live, one fused timeline shows vision and sound events labelled with the phone that computed them, and Stop ends
+both. (Changed 5 Dec: the coordinator cannot share its own camera/mic, so with two phones the sensors had to be on
+the same phone; the owner now has four phones.)
+
+**Status (5 Dec, Mac):** built. `app/lib/screens/scene_screen.dart`, "Mesh Scene" card on the Mesh tab (below the
+tiles), golden `docs/screens/scene_live.png`, tests `app/test/scene_test.dart`. Scene entries now carry the source
+sensor, the sensor phone and the computing phone (`SceneEntry.source/what/sensorName/computedName`). Pickers default
+the microphone to a different phone than the camera. Also fixed: after a Vision/Sound stream stopped, tapping another
+phone in the picker did not change the selection.
 
 ## 5. Next: verify the fixes on the two phones
 Build: `cd app && flutter build apk --debug` (logs) and later `--release` for numbers. Phones on the same Wi-Fi;
