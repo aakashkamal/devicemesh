@@ -30,6 +30,9 @@ one QR code (or Nearby discovery plus a code) and then behave like one computer:
   per task, queue length, round-trip time and battery). Every phone runs on-device TFLite models
   (EfficientDet-Lite0 object detection, YAMNet sound classification), and every result is tagged with the
   phone that computed it.
+- **Mesh Scene, one app across phones:** one phone's camera and another phone's microphone stream at the same
+  time, every consenting phone computes, and one fused timeline shows what was seen and heard, which phone
+  sensed it and which phone computed it.
 - **Failure handling and migration:** 1 s heartbeats; a silent phone is declared dead in 3 s and its work
   is requeued, with no lost chunks. If the coordinator itself dies, the surviving phone with the lowest id takes
   over after confirming it is really gone (not just its own Wi-Fi), and a split mesh heals itself
@@ -56,7 +59,7 @@ on-device testing with adb.
 | Field | What to paste | Status |
 |---|---|---|
 | PPT (Drive link) | PDF of the deck, shared "Anyone with the link: Viewer" | export the deck, upload, test in a private window |
-| GitHub / source code | https://github.com/aakashkamal/devicemesh | merge `fix/real-phone-findings` into `main` and push first |
+| GitHub / source code | https://github.com/aakashkamal/devicemesh | push `main`; release `v1.0.0` with the APK |
 | Demo video | YouTube (unlisted) or Drive link, max 5 min | follow `docs/demo_script.md` |
 
 ## Final checks before pressing Submit
