@@ -75,7 +75,9 @@ class WorkerScreen extends ConsumerWidget {
       WorkerStatus.coordinatorLost => (RingMode.bad, 'Coordinator lost — reconnecting', C.warn),
       WorkerStatus.rejected => (RingMode.bad, 'Not allowed to join — wrong or expired code', C.bad),
     };
-    final title = s.rttMs == null
+    // A latency is only true while connected; offline it would be stale.
+    final live = s.status == WorkerStatus.idle || s.status == WorkerStatus.working;
+    final title = s.rttMs == null || !live
         ? s.coordinatorName
         : '${s.coordinatorName} · ${s.rttMs} ms';
 
@@ -118,8 +120,10 @@ class WorkerScreen extends ConsumerWidget {
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       TabularNumber(value: s.chunksDone, style: T.display56()),
                       const SizedBox(height: 6),
+                      // Wide enough for the idle caption on one line even at
+                      // a larger system font (tablets); long ones still wrap.
                       SizedBox(
-                        width: 170,
+                        width: 200,
                         child: Text(caption,
                             style: T.body14(C.ink2), textAlign: TextAlign.center),
                       ),
