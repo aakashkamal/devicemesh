@@ -1,31 +1,39 @@
 This is DeviceMesh. Spare phones, one mesh.
 
-Every phone around us has a processor, a camera and a microphone. But apps treat each one like an island. So here, one phone starts a mesh.
+Every phone has a processor, a camera and a mic. Here, one phone starts a mesh, with a join code you can rotate.
 
-The tablet finds it on the local network, and joins by scanning the code. Now watch the M thirteen. I type a wrong code on purpose... and it's refused. The code itself never travels over the network. With the right one, it joins, and from here on, every message is encrypted.
+The tablet finds it on the local network, and joins by scanning the code. Now the M thirteen. I type a wrong code on purpose... and it's refused. The code itself never travels over the network. With the right one, it joins, and from then on, every message is encrypted.
 
-Each phone tells the coordinator what it can do. Its cores, its speed, battery, sensors, and which AI models it has. Security, and every event, stay visible right here.
+Each phone tells the coordinator what it can do: cores, speed, battery, sensors, and which AI models it has. Security, including that rejected attempt, and every event, stay visible.
 
 And the owner decides what's shared. Camera, microphone and compute are separate switches.
 
-Now, one phone sees, and the mesh computes. The tablet streams its camera, and object detection runs on whichever phone can answer first, about seven frames a second. It picks out the keyboard, the mouse, a phone... and with the front camera, me.
+Now, one phone sees, and the mesh computes. The tablet streams its camera, and object detection runs on whichever phone can answer first, about seven frames a second. Here, that's mostly the OnePlus, the fastest phone, with the others picking up the rest. And with the front camera... me.
 
-Same idea with sound. The M thirteen listens, and the mesh classifies what it hears, live. Speech... clapping... even the music in the background.
+Same idea with sound. The M thirteen's microphone streams, and the OnePlus labels what it hears, live. Speech... and clapping.
 
-Mesh Scene puts it all together. One app, three devices: the tablet's camera, the M thirteen's microphone, and the mesh's processors. Every event says which device sensed it, and which one computed it.
+Mesh Scene puts it together. One app, three devices: the tablet's camera, the M thirteen's microphone, and the mesh's processors. Every event says which device sensed it, and which one computed it.
 
-And because the mesh can see and hear at the same time, it can act on it. Sentry waits until the camera sees a person and the microphone hears a voice, or a loud clap. Then it raises one alert, with a snapshot. Nothing leaves the room.
+And because the mesh can see and hear at once, it can act on it. Sentry waits until the camera sees a person, and the microphone hears a voice, or a loud clap. Then it raises one combined alert, with a snapshot. It's processed only on these phones. No server.
 
-Turn off a camera, and the stream just moves.
+Turn off the tablet's camera, and the stream moves to the M thirteen.
 
-Now the M thirteen loses Wi-Fi. Within a few seconds, the mesh notices. Its camera and microphone move over to the tablet, and the scene keeps going. When the Wi-Fi's back, the M thirteen rejoins on its own.
+Now the M thirteen loses Wi-Fi. Within a few seconds, the mesh notices, and its streams move over to the tablet. When the Wi-Fi's back, the M thirteen rejoins on its own.
 
-For batch work, a hundred recorded frames are split across all three phones. About twenty frames a second, faster than any one of them alone. Now the hard part: I cut a phone off in the middle of a run. The mesh notices in three seconds, and re-runs its frames on the others. Zero frames lost. And here's how it scales, from one phone, to two, to three.
+For batch work, a hundred recorded frames are split across all three phones. The table shows each phone's share of the work, and what it cost in battery.
 
-Phones stay in the mesh in the background, too. A foreground service keeps them connected, even while you're using something else.
+Now the hard part: I cut a phone off in the middle of a run. The mesh notices in about three seconds, and re-runs its frames on the others. Nothing lost: a hundred out of a hundred.
 
-Encryption is on by default, and the app shows what it actually costs.
+On the same dataset: twelve point seven frames a second on one phone, seventeen point nine on three.
 
-And the last test. What if the coordinator itself dies? I force-stop it... and in about three seconds, another phone takes over. When the old coordinator comes back, it finds the new one, and quietly joins as a worker.
+Phones stay in the mesh in the background, too. A foreground service keeps them connected while you use other apps.
 
-DeviceMesh. Spare phones, one computer. No server, no cloud.
+Encryption is on by default, and the app shows what it costs.
+
+And the last test. What if the coordinator itself dies? I force-stop it...
+
+And in about three seconds, the M thirteen takes over.
+
+When the old coordinator comes back, it sees the new one, and one tap rejoins it as a worker.
+
+DeviceMesh. Spare phones, one mesh. No server, no cloud.
