@@ -20,8 +20,8 @@ class FakeSound extends SoundController {
 mixin _Calls on LiveController {
   final calls = <String>[];
   @override
-  Future<void> start(String nodeId) async {
-    calls.add('start $nodeId');
+  Future<void> start(String nodeId, {Map<String, dynamic> extra = const {}}) async {
+    calls.add(['start $nodeId', ...extra.entries.map((e) => '${e.key}=${e.value}')].join(' '));
     state = LiveState(running: true, nodeId: nodeId);
   }
 
@@ -129,9 +129,11 @@ void main() {
       soundProvider.overrideWith(() => s),
     ]);
     await openScene(t);
+    await t.tap(find.text('Front camera'));
+    await t.pump();
     await t.tap(find.text('Start scene'));
     await t.pump();
-    expect(v.calls, ['start a']);
+    expect(v.calls, ['start a lens=front']);
     expect(s.calls, ['start b']);
     await t.pump(const Duration(milliseconds: 300));
     await t.tap(find.text('Stop scene'));

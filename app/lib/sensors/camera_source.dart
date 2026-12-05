@@ -9,7 +9,8 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../ml/image_utils.dart';
 
-/// Back camera frames as NV21 (iOS NV12 is converted), throttled to params['fps'].
+/// Camera frames as NV21 (iOS NV12 is converted), throttled to params['fps'].
+/// params['lens'] = 'front' picks the selfie camera; anything else the back one.
 class CameraSource implements SensorSource {
   CameraController? controller;
   StreamController<SensorFrame>? _out;
@@ -27,7 +28,11 @@ class CameraSource implements SensorSource {
           throw StateError('permission');
         }
         final cams = await availableCameras();
-        final cam = cams.firstWhere((c) => c.lensDirection == CameraLensDirection.back,
+        final want = params['lens'] == 'front'
+            ? CameraLensDirection.front
+            : CameraLensDirection.back;
+        // A phone without the wanted lens still streams from the other one.
+        final cam = cams.firstWhere((c) => c.lensDirection == want,
             orElse: () => cams.first);
         final c = controller = CameraController(cam, ResolutionPreset.low,
             enableAudio: false,

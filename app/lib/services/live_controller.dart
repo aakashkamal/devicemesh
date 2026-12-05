@@ -111,13 +111,17 @@ abstract class LiveController extends Notifier<LiveState> {
 
   CoordinatorController get _cc => ref.read(coordinatorProvider.notifier);
 
-  Future<void> start(String nodeId) async {
+  /// [extra] is merged into the sensor params (e.g. {'lens': 'front'}).
+  Future<void> start(String nodeId, {Map<String, dynamic> extra = const {}}) async {
     final c = _cc.coordinator;
     if (c == null || state.running || state.starting) return;
     state = LiveState(starting: true, nodeId: nodeId);
     try {
       final s = _s = await c.startSensorStream(
-          sensorNodeId: nodeId, sensor: sensor, processKind: kind, params: params);
+          sensorNodeId: nodeId,
+          sensor: sensor,
+          processKind: kind,
+          params: {...params, ...extra});
       state = state.copyWith(starting: false, running: true);
       _hist.clear();
       _lastSeq = -1;

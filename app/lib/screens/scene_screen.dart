@@ -23,6 +23,7 @@ class SceneScreen extends ConsumerStatefulWidget {
 
 class _SceneScreenState extends ConsumerState<SceneScreen> {
   String? _cam, _mic;
+  String _lens = 'back';
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +106,8 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
                 sensor: 'camera',
                 selected: camSel,
                 onSelect: (id) => setState(() => _cam = id)),
+            const SizedBox(height: Sp.s8),
+            LensPicker(value: _lens, onChanged: (l) => setState(() => _lens = l)),
             const SizedBox(height: Sp.s12),
             _Label(icon: LucideIcons.mic, text: 'Microphone from'),
             NodePicker(
@@ -161,7 +164,7 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
   }
 
   Future<void> _start(String cam, String mic) => Future.wait([
-        ref.read(visionProvider.notifier).start(cam),
+        ref.read(visionProvider.notifier).start(cam, extra: {'lens': _lens}),
         ref.read(soundProvider.notifier).start(mic),
       ]);
 

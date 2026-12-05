@@ -107,6 +107,23 @@ class NodePicker extends StatelessWidget {
   }
 }
 
+/// Back or front (selfie) camera of the camera phone.
+class LensPicker extends StatelessWidget {
+  const LensPicker(
+      {super.key, required this.value, required this.onChanged, this.enabled = true});
+  final String value;
+  final ValueChanged<String> onChanged;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => GlassSegmented<String>(
+      options: const ['back', 'front'],
+      value: value,
+      enabled: enabled,
+      labelOf: (v) => v == 'front' ? 'Front camera' : 'Back camera',
+      onChanged: onChanged);
+}
+
 class StatsRow extends StatelessWidget {
   const StatsRow({super.key, required this.s});
   final LiveState s;
@@ -302,6 +319,7 @@ class VisionScreen extends ConsumerStatefulWidget {
 
 class _VisionScreenState extends ConsumerState<VisionScreen> {
   String? _sel;
+  String _lens = 'back';
 
   @override
   Widget build(BuildContext context) {
@@ -345,6 +363,11 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
               selected: sel,
               locked: v.running || v.starting,
               onSelect: (id) => setState(() => _sel = id)),
+          const SizedBox(height: Sp.s8),
+          LensPicker(
+              value: _lens,
+              enabled: !(v.running || v.starting),
+              onChanged: (l) => setState(() => _lens = l)),
           const SizedBox(height: Sp.s12),
           Entrance(child: LiveFrame(v: v, name: name)),
           const SizedBox(height: Sp.s12),
@@ -372,7 +395,7 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
             expand: true,
             onTap: v.starting || (!v.running && sel == null)
                 ? null
-                : () => v.running ? ctl.stop() : ctl.start(sel!),
+                : () => v.running ? ctl.stop() : ctl.start(sel!, extra: {'lens': _lens}),
           ),
           if (cams.isEmpty)
             Padding(
