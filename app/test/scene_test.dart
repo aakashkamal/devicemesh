@@ -285,4 +285,16 @@ void main() {
       sem.dispose();
     });
   }
+
+  testWidgets('a camera that went offline shows "Not running", not the next phone', (t) async {
+    final nodes = [camNode('a', 'Galaxy Tab A8'), camNode('b', 'Galaxy M13')];
+    await pumpScreen(t, const CoordinatorShell(), overrides: [
+      coord(secureState(nodes: nodes)),
+      visionProvider.overrideWith(() => FakeVision(const LiveState(nodeId: 'b', stopReason: 'node_dead'))),
+      soundProvider.overrideWith(() => FakeSound(const LiveState(running: true, nodeId: 'a', computedBy: 'a'))),
+    ]);
+    await openScene(t);
+    expect(find.text('Not running'), findsOneWidget);
+    expect(find.text('That phone went offline'), findsOneWidget);
+  });
 }

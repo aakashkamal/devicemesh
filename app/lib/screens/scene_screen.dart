@@ -98,11 +98,13 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
           )
         else ...[
           if (running || starting)
+            // What each stream is using now: a stream that ended by itself
+            // shows "Not running", not the phone the picker would choose next.
             _Route(
-                cam: camSel == null ? null : name(camSel),
-                camId: camSel,
-                mic: micSel == null ? null : name(micSel),
-                micId: micSel)
+                cam: (v.running || v.starting) && v.nodeId != null ? name(v.nodeId!) : null,
+                camId: (v.running || v.starting) ? v.nodeId : null,
+                mic: (s.running || s.starting) && s.nodeId != null ? name(s.nodeId!) : null,
+                micId: (s.running || s.starting) ? s.nodeId : null)
           else ...[
             _Label(icon: LucideIcons.camera, text: 'Camera from'),
             NodePicker(

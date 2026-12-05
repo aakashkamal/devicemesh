@@ -40,6 +40,10 @@ start() {
   mkdir -p "$dir"
   : >"$PIDS"
   for i in 0 1 2; do
+    if ! adb -s "${SERIALS[$i]}" get-state >/dev/null 2>&1; then
+      echo "skipping ${NAMES[$i]}: not connected" >&2
+      continue
+    fi
     # Screen only (no phone audio), 8 Mbit/s, original resolution, no window.
     scrcpy -s "${SERIALS[$i]}" --no-window --no-audio --video-bit-rate=8M \
       --record="$dir/${NAMES[$i]}.mkv" >"$dir/${NAMES[$i]}.log" 2>&1 &
