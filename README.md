@@ -136,37 +136,43 @@ If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot*
 | On-device smoke test | `tools/e2e_emulators.sh [--vision]` boots three emulators, pairs them over the real app, asserts no handler/fatal errors and saves screenshots |
 | Real phones | `docs/device_test_checklist.md` |
 
-Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. Verified on iOS Simulators (iOS 26.5): an iPhone coordinating Android emulator workers (pairing, Mesh Vision with TFLite on iOS, a 100-frame benchmark with 0 lost), a second iPhone joining as a worker via Bonjour, and the camera-denied path. The iOS Simulator has no camera, so iPhone camera streaming is untested. Verified on two real Android phones (Samsung Galaxy M13, OnePlus Nord CE4 Lite): Nearby discovery on real Wi-Fi, QR/deep-link and code join, camera streaming and detection, sound, benchmarks and kill tests, takeover, 10-minute soak; results below.
+Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. Verified on iOS Simulators (iOS 26.5): an iPhone coordinating Android emulator workers (pairing, Mesh Vision with TFLite on iOS, a 100-frame benchmark with 0 lost), a second iPhone joining as a worker via Bonjour, and the camera-denied path. The iOS Simulator has no camera, so iPhone camera streaming is untested. Verified on three real Android devices (OnePlus Nord CE4 Lite, Samsung Galaxy Tab A8, Samsung Galaxy M13): Nearby discovery on real Wi-Fi, QR/deep-link and code join, camera streaming (front and back) and detection, sound, Mesh Scene, benchmarks and kill tests, coordinator takeover and automatic merge, Wi-Fi loss, background survival, flood and load tests; results below.
 
 ## Measured results
 
 ### Real phones
 
-Measured on 5 December 2026 with two physical phones on one 5 GHz Wi-Fi network (Battery Saver on, both on USB power), release build, encryption on, a 100-frame dataset recorded by the M13's camera, EfficientDet-Lite0 detection:
+**Three devices, 5 December 2026 (evening), release build, encryption on**, all on one 5 GHz JioFiber Wi-Fi and on USB power, a 100-frame dataset recorded by the tablet's camera, EfficientDet-Lite0 detection:
 
-- **Samsung Galaxy M13 5G** (SM-M136B, Android 14, 32-bit userspace)
-- **OnePlus Nord CE4 Lite** (CPH2661, Android 16, arm64)
+- **OnePlus Nord CE4 Lite** (CPH2661, Android 16, arm64): coordinator, also computes
+- **Samsung Galaxy Tab A8** (SM-X205, Android 14, arm64): camera
+- **Samsung Galaxy M13 5G** (SM-M136B, Android 14, 32-bit userspace): microphone
 
-| Metric | M13 alone | OnePlus alone | Both phones |
+| Devices doing the work | Wall time | Throughput | Frames lost |
 |---|---|---|---|
-| Benchmark wall time | 26.1 s | 9.7 s | 7.1 s |
-| Throughput | 3.8 fps | 10.3 fps | 14.0 fps |
-| p50 / p95 latency per frame | 517 / 577 ms | 187 / 222 ms | 190 / 560 ms |
-| Frames lost | 0 | 0 | 0 |
+| OnePlus alone | ≈7.9 s | 12.7 fps | 0 |
+| Galaxy Tab A8 alone | 14.77 s | 6.8 fps | 0 |
+| Galaxy M13 alone | 26.33 s | 3.8 fps | 0 |
+| **All three** | **4.58 s** | **21.8 fps** | **0** |
+| All three, tablet force-stopped mid-run | 5.85 s | 17.1 fps | **0** (2 requeued) |
 
-Two phones reach 14.0 fps, 99 % of the sum of what each does alone (3.8 + 10.3), so the mesh itself adds almost no overhead.
+All three together reach 21.8 fps, 94 % of the sum of what each does alone (12.7 + 6.8 + 3.8 = 23.3), with p50 / p95 of 166 / 542 ms per frame. The app's built-in scaling test, which starts with phones whose speed is not yet measured, gave 12.7 → 15.7 → 18.8 fps for 1 → 2 → 3 devices. Every run found the same 129 objects, whichever phones did the work.
 
-| Robustness and cost | Result |
+| Robustness | Result |
 |---|---|
-| Worker app killed mid-benchmark | death detected in 3.2 s, its frames recovered in 290 ms, 0 of 100 lost (2 requeued) |
-| Worker app force-stopped | shown offline within ~4 s |
-| Coordinator app killed | the worker took over as coordinator within ~7.5 s; the old coordinator showed "took over" and rejoined as a worker |
-| Encryption off vs on (2 phones) | 7.08 s vs 7.08 s: no measurable crypto cost |
-| Live Vision, 10-minute soak | 6-6.5 fps in and out, 0 dropped, memory flat (M13 217-305 MB, OnePlus 152-175 MB), no crash |
-| Wrong / rotated join code | rejected (`unpaired`) in ~30 ms; already paired phones still rejoin |
-| 30 laptop-simulated workers joining the OnePlus coordinator | 23 joined in one burst (the rest retry), stayed connected for 60 s, RTT ~50 ms |
+| Worker force-stopped mid-benchmark | death detected in 3.1 s, its frames recovered in 0.2 s, 0 of 100 lost |
+| Coordinator force-stopped | the M13 took over as coordinator **~2.5 s** later and the tablet rejoined it; the OnePlus, reopened, saw the new coordinator over Nearby and joined it as a worker in ~8 s (no split mesh) |
+| Two takeovers in a row (OnePlus, then M13 stopped) | the tablet took over; everyone ended in one mesh |
+| Worker's Wi-Fi off for ~25 s | coordinator dropped it and live Vision kept running; the worker logged "this phone is offline: not taking over" (no split brain) and rejoined by itself ~4 s after Wi-Fi returned |
+| Home pressed on a worker / on the coordinator for 60 s | stayed connected, no takeover |
+| Worker force-stopped, reopened, Rejoin | joined at once; after a takeover, Rejoin finds the new coordinator on Nearby |
+| 40-connection unpaired flood from a laptop | 4 accepted (per-host cap), 36 refused, none open after 6 s; the tablet rejoined during the flood |
+| 30 laptop-simulated workers joining the M13 (slowest phone) as coordinator | 12 joined in the first 5 s burst, 0 disconnects over 30 s, RTT 54-100 ms |
+| Live Vision, tablet camera (front or back) | ~7 fps, p95 209-230 ms; Mesh Scene ran 2 min with camera (tablet) and mic (M13) live and one timeline |
 
-The same session found the bugs fixed in this release: a worker that lost its own Wi-Fi, or was backgrounded under Battery Saver, could take over and split the mesh in two; Rejoin failed after a takeover; live latency was negative because phone clocks differ by ~0.4 s; the coordinator kept almost all live frames for itself. See "Failure handling" for how each is handled now.
+**Earlier two-phone session (same day, before the fixes below):** M13 alone 3.8 fps, OnePlus alone 10.3 fps, both 14.0 fps (99 % of the sum); encryption off vs on 7.08 s vs 7.08 s (no measurable cost); 10-minute live soak at 6-6.5 fps, 0 dropped, flat memory; wrong or rotated join code rejected in ~30 ms; 30 simulated workers: 23 joined the OnePlus in one burst and stayed 60 s.
+
+These sessions found the bugs fixed in this release, among them: a worker that lost its own Wi-Fi could take over and split the mesh; Rejoin failed after a takeover; workers named the dead coordinator after a takeover; live latency was negative because phone clocks differ by ~0.4 s; low-confidence detections ("bird" for a head) cluttered the live view; the sound list next to the camera was cut off on small phones with large fonts. See "Failure handling" for how failures are handled now.
 
 ### Simulator (laptop processes, NOT phones)
 

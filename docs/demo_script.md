@@ -1,41 +1,44 @@
-# Demo video script (four phones, target 4:40, hard limit 5:00)
+# Demo video script (three devices, target 4:40, hard limit 5:00)
 
-Phones (all four compute):
+Devices (all three compute):
 
-- **A = coordinator + compute**, the fastest phone (OnePlus Nord CE4 Lite)
-- **B = camera sharing** (for Mesh Scene and the bench dataset)
-- **C = microphone sharing**
-- **D = compute only**
+- **A = OnePlus Nord CE4 Lite**: coordinator, the fastest device, and the mesh's network hub
+- **B = Samsung Galaxy Tab A8**: camera (front camera facing you for Mesh Scene)
+- **C = Samsung Galaxy M13**: microphone
 
-Format: 50/50 split screen (see `docs/HANDOFF.md` section 7). Left half: A's screen, plus the screen of the phone
-the beat is about (B, C or D). Right half: a handheld camera on the four phones on the table, for the physical
-moments (scanning the QR, Wi-Fi off, force-stopping an app, pointing B at people and objects, talking to C).
-Each row names the SNH-AD-04 requirement it proves, so the judges can tick them off; use it as the lower-third
-caption.
+**Recording setup (one Mac):** the Mac's camera films the desk: the three devices, your hands and upper body.
+The Mac records all three screens at the same time over USB (`scrcpy --record`) and the camera (`ffmpeg`), so all
+four recordings share one clock. Tap a phone screen firmly once at the start of each take (sync mark). Final
+layout: left half the three screen recordings (OnePlus large, tablet and M13 beside it), right half the camera.
+Record the voice-over afterwards over the edit. Each row names the SNH-AD-04 requirement it proves; use it as
+the lower-third caption.
 
-Numbers marked ⟨…⟩ come from the four-phone run (README "Real phones" table).
-
-| Time | On screen | Say | Proves |
+| Time | On screen / on the desk | Say | Proves |
 |---|---|---|---|
-| 0:00-0:20 | Four phones on the table, app role screens | "Phones around us each have a CPU, a camera and a mic, but apps treat every phone as an island. DeviceMesh lets nearby phones form one secure computer over plain Wi-Fi. No server, no account, nothing leaves the room." | Problem |
-| 0:20-0:45 | A: *Start a mesh* (QR + code). B: *Join a mesh*, the mesh already listed under **Nearby**. C and D scan A's QR; three phones appear on A's topology | "A starts a mesh. B finds it on its own, by mDNS discovery. C and D just scan the code." | Device discovery |
-| 0:45-1:00 | D (before joining): type a wrong code, "Not allowed to join". Then scan the QR | "Wrong code: refused. The code never crosses the network; both sides prove they know it, then every message is AES-256-GCM encrypted." | Security controls |
-| 1:00-1:15 | A: Nodes sheet, tap B: cores, benchmark score, battery, camera, mic, models | "When a phone joins it tells A what it can do: cores, speed, battery, sensors, which AI models it has." | Capability negotiation |
-| 1:15-1:30 | B: Camera sharing on. C: Microphone sharing on. D: only Compute | "Each owner decides what is shared. Camera, mic and compute are separate switches, enforced on both ends." | Privacy |
-| 1:30-2:30 | A: Mesh tab, **Mesh Scene**. Camera from B, microphone from C, *Start scene*. B pointed at people and objects, someone talks near C. Boxes on B's frame, "Hearing: Speech" from C, the timeline filling with "B camera → computed on D", "C mic → computed on A"; "Who processed" bar shows all four phones | "This is one application running on four phones: B's camera, C's microphone and the processors of all four. Every event in the timeline says which phone sensed it and which phone computed it." | Distributed execution, task partitioning, sensing mesh |
-| 2:30-2:55 | Still in Scene: pull D's Wi-Fi for ~10 s, then back. A marks D offline; the share bar moves to A, B and C; D rejoins by itself | "D drops off. Within seconds A marks it offline and its work moves to the others; the scene never stops. D comes back by itself." | Intermittent connectivity, workload migration |
+| 0:00-0:20 | Three devices on the desk, app role screens | "Phones around us each have a CPU, a camera and a mic, but apps treat every phone as an island. DeviceMesh lets nearby phones form one secure computer over plain Wi-Fi. No server, no account, nothing leaves the room." | Problem |
+| 0:20-0:45 | A: *Start a mesh* (QR + code). B: *Join a mesh*, the mesh already listed under **Nearby**. C scans A's QR; both appear on A's topology | "The OnePlus starts a mesh. The tablet finds it on its own, by mDNS discovery. The M13 just scans the code." | Device discovery |
+| 0:45-1:00 | C (before scanning): type a wrong code, "Not allowed to join". Then scan the QR | "Wrong code: refused. The code never crosses the network; both sides prove they know it, then every message is AES-256-GCM encrypted." | Security controls |
+| 1:00-1:15 | A: Nodes sheet, tap the tablet: cores, benchmark score, battery, camera, mic, models | "When a device joins it tells the coordinator what it can do: cores, speed, battery, sensors, which AI models it has." | Capability negotiation |
+| 1:15-1:30 | B: Camera sharing on. C: Mic sharing on | "Each owner decides what is shared. Camera, mic and compute are separate switches, enforced on both ends." | Privacy |
+| 1:30-2:30 | A: Mesh tab, **Mesh Scene**. Camera from the tablet, *Front camera*, microphone from the M13, *Start scene*. You face the tablet and talk near the M13. Boxes ("person"), "Hearing: Speech", the timeline filling with "Tab A8 camera → computed on OnePlus Nord" and "Galaxy M13 mic · computed there" | "This is one application running on three devices: the tablet's camera, the M13's microphone, and the processors of the mesh. Every event says which device sensed it and which device computed it." | Distributed execution, task partitioning, sensing mesh |
+| 2:30-2:55 | Still in Scene: turn the M13's Wi-Fi off for ~10 s, then back on. A drops it; it rejoins by itself | "The M13 loses Wi-Fi. The mesh notices within seconds and keeps going; the M13 knows it is the one offline, so it does not start a rival mesh, and it comes back by itself." | Intermittent connectivity |
 | 2:55-3:05 | A: *Stop scene*, both streams end | "Stop ends the camera and the mic together." | |
-| 3:05-3:40 | A: Bench. Run on all four phones (100 frames). Run again and force-stop D mid-run: "0 lost", detection and recovery times. Scaling bars | "Batch work: 100 frames split over four phones, ⟨4-phone fps⟩ frames a second. Kill a phone mid-run: its frames move and nothing is lost." | Workload distribution, device failure, result aggregation |
-| 3:40-4:15 | Force-stop the app on A (the coordinator). One survivor shows "took over"; the others rejoin it; reopen A, it joins the new coordinator | "Even the coordinator can die: a surviving phone takes over in seconds and the rest rejoin it." | Device failure (coordinator) |
-| 4:15-4:40 | README results table or closing slide: ⟨per-phone fps⟩ alone → ⟨4-phone fps⟩ together; 0 lost; encryption cost ~0 | "Measured on these four phones: ⟨summary⟩, with zero lost work. DeviceMesh: phones that cooperatively become one computer." | Impact |
+| 3:05-3:40 | A: Bench. Run on all three (100 frames, ~5 s). Run again with *Kill test* on and force-stop the tablet mid-run: "0 lost", "detected in 3 s, recovered in 0.2 s". Scaling bars | "Batch work: 100 frames split over three devices, about 22 frames a second, faster than any one alone. Kill one mid-run: its frames move and nothing is lost." | Workload distribution, device failure, workload migration, result aggregation |
+| 3:40-4:15 | Force-stop the app on A (the coordinator). Within ~3 s the M13 shows "Coordinating" and the tablet's header names it; reopen A, *Start a mesh*, it joins the M13 by itself | "Even the coordinator can die: another device takes over in about two and a half seconds, and the old one rejoins when it comes back." | Device failure (coordinator) |
+| 4:15-4:40 | README results table or closing slide: 12.7 + 6.8 + 3.8 fps alone → 21.8 fps together; 0 lost; encryption cost ~0 | "Measured on these three devices: 94 % of the sum of each alone, with zero lost work. DeviceMesh: phones that cooperatively become one computer." | Impact |
+
+Note for the live parts: the scheduler sends each live frame to the device that will answer soonest, so in live
+Vision the fast OnePlus does most frames itself and the others take over when it is busy or gone. Bench is where
+all three visibly share the work.
 
 ## Pre-recording checklist
-- [ ] Latest release APK on all four phones (`flutter build apk --release --target-platform android-arm,android-arm64`, `adb install -r`).
-- [ ] All phones on the same Wi-Fi; the laptop hotspot / other saved networks set to not auto-connect (after a Wi-Fi toggle the OnePlus once joined the laptop hotspot instead).
-- [ ] Do Not Disturb on, screen timeout 10 min+, brightness high, phones charged or on power.
-- [ ] Notification permission allowed on all four (the "DeviceMesh" notification keeps the mesh alive in the background).
-- [ ] Camera permission on B, microphone permission on C, granted beforehand.
-- [ ] Bench dataset captured beforehand (Bench tab, 100 frames from B's camera, pointing at a room with people/objects).
-- [ ] "Reset mesh" on A once, so no test phones from earlier sessions are listed.
+- [ ] Latest release APK on all three (`flutter build apk --release --target-platform android-arm,android-arm64`, `adb install -r`).
+- [ ] All three on the same Wi-Fi; the Windows laptop hotspot off (phones auto-joined it after a Wi-Fi toggle).
+- [ ] Do Not Disturb on the three devices and the Mac; screen timeout 10 min+; brightness high; on power.
+- [ ] Camera and mic permissions granted beforehand; notification permission allowed.
+- [ ] After any app restart, turn Camera sharing (tablet) and Mic sharing (M13) on again: they default to off.
+- [ ] Bench dataset captured beforehand (Bench tab, 100 frames from the tablet's back camera on a lively scene).
+- [ ] Tablet propped up, front camera facing you; Center Stage off on the Mac camera.
+- [ ] "Reset mesh" on A once, so no devices from earlier sessions are listed.
 - [ ] One full rehearsal; keep the takes short, cut between sections.
 - [ ] Upload unlisted to YouTube or to Google Drive ("anyone with the link can view") and test the link in a private window.

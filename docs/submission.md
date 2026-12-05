@@ -40,9 +40,10 @@ one QR code (or Nearby discovery plus a code) and then behave like one computer:
 - **Privacy:** camera, microphone and compute are separate consents, enforced on both ends. Nothing leaves
   the LAN; frames are processed in memory.
 
-Measured on two real phones (Samsung Galaxy M13 + OnePlus Nord CE4 Lite): 3.8 and 10.3 fps alone, 14.0 fps
-together (99 % of the sum), a phone killed mid-run detected in 3.2 s with 0 of 100 frames lost, coordinator
-takeover in about 7.5 s, and no measurable cost for encryption.
+Measured on three real devices (OnePlus Nord CE4 Lite, Samsung Galaxy Tab A8, Samsung Galaxy M13): 12.7,
+6.8 and 3.8 fps alone, 21.8 fps together (94 % of the sum) with 0 of 100 frames lost; a device killed mid-run
+detected in 3.1 s and its work recovered in 0.2 s; a dead coordinator replaced by another phone in about 2.5 s;
+and no measurable cost for encryption.
 
 ## Technologies used
 
