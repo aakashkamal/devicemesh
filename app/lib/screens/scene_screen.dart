@@ -281,58 +281,129 @@ class _Stage extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(width: frameW, child: LiveFrame(v: v, name: name)),
           const SizedBox(width: Sp.s12),
-          Expanded(
-            child: GlassSurface(
-              radius: R.tile,
-              padding: const EdgeInsets.fromLTRB(14, 16, 14, 14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  const Icon(LucideIcons.mic, size: 16, color: C.ink),
-                  const SizedBox(width: 6),
-                  Expanded(
-                      child: Text('Hearing',
-                          style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                ]),
-                const SizedBox(height: 14),
-                // The card is as tall as the camera frame, which is short on
-                // narrow phones with a large system font: show only the label
-                // rows that fit whole (any rounding error is clipped, never
-                // an overflow).
-                Expanded(
-                  child: ClipRect(
-                    child: LayoutBuilder(builder: (context, box) {
-                      if (s.starting) {
-                        return const Align(
-                            alignment: Alignment.topLeft,
-                            child: SkeletonGlass(height: 56, radius: 16));
-                      }
-                      if (s.labels.isEmpty) {
-                        return Text(s.running ? 'Quiet right now.' : 'Not listening yet.',
-                            style: T.body14(C.ink2), maxLines: 3, overflow: TextOverflow.ellipsis);
-                      }
-                      final st = T.label15();
-                      final rowH = MediaQuery.textScalerOf(context).scale(st.fontSize ?? 15) *
-                              (st.height ?? 1.3) +
-                          24;
-                      final n = (box.maxHeight / rowH).floor().clamp(1, 3);
-                      return SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(children: [
-                          for (final l in s.labels.take(n)) SoundLabelRow(l: l),
-                        ]),
-                      );
-                    }),
-                  ),
-                ),
-                if (s.computedBy != null && (s.running || s.labels.isNotEmpty))
-                  NodeTag(name: name(s.computedBy!), id: s.computedBy!),
-              ]),
-            ),
-          ),
+          Expanded(child: _HearingPanel(s: s, name: name)),
         ]),
       );
     });
   }
+}
+
+/// What the microphone hears: the dominant sound large, the runners-up small,
+/// and which device computed it. As tall as the camera frame beside it.
+class _HearingPanel extends StatelessWidget {
+  const _HearingPanel({required this.s, required this.name});
+  final LiveState s;
+  final String Function(String) name;
+
+  static String _pct(double v) => '${(v * 100).round()}%';
+
+  @override
+  Widget build(BuildContext context) {
+    final top = s.labels.firstOrNull;
+    final by = s.computedBy;
+    return GlassSurface(
+      radius: R.tile,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(LucideIcons.mic, size: 14, color: C.ink2),
+          const SizedBox(width: 6),
+          Expanded(
+              child: Text('Hearing',
+                  style: T.caption(C.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (s.running) const StatusDot(color: C.ok, size: 7, pulse: true),
+        ]),
+        const SizedBox(height: 12),
+        Expanded(
+          // A guard only: rows are counted to fit, so nothing is cut mid-row.
+          child: ClipRect(
+            child: s.starting
+                ? const Align(
+                    alignment: Alignment.topLeft, child: SkeletonGlass(height: 64, radius: 16))
+                : top == null
+                    ? Center(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          const Icon(LucideIcons.mic, size: 22, color: C.ink3),
+                          const SizedBox(height: 8),
+                          Text(s.running ? 'Quiet right now' : 'Not listening yet',
+                              style: T.caption(), textAlign: TextAlign.center),
+                        ]),
+                      )
+                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(top.label,
+                            style: T.title18(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 8),
+                        _Bar(value: top.score),
+                        const SizedBox(height: 6),
+                        Text(_pct(top.score),
+                            style: T.tabular(T.caption(C.ink)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                        Expanded(
+                          child: LayoutBuilder(builder: (context, box) {
+                            final rowH = MediaQuery.textScalerOf(context).scale(13) * 1.4 + 8;
+                            final rest = s.labels.skip(1).take((box.maxHeight / rowH).floor());
+                            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              for (final l in rest)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Row(children: [
+                                    Expanded(
+                                        child: Text(l.label,
+                                            style: T.caption(C.ink2),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis)),
+                                    const SizedBox(width: 8),
+                                    Text(_pct(l.score), style: T.tabular(T.caption(C.ink2))),
+                                  ]),
+                                ),
+                            ]);
+                          }),
+                        ),
+                      ]),
+          ),
+        ),
+        if (by != null && (s.running || top != null)) ...[
+          const SizedBox(height: 10),
+          Text('Computed on', style: T.caption(C.ink3)),
+          const SizedBox(height: 2),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 5),
+              child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(color: nodeColor(by), shape: BoxShape.circle)),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+                child: Text(name(by),
+                    style: T.chip(), maxLines: 2, overflow: TextOverflow.ellipsis)),
+          ]),
+        ],
+      ]),
+    );
+  }
+}
+
+class _Bar extends StatelessWidget {
+  const _Bar({required this.value});
+  final double value;
+  @override
+  Widget build(BuildContext context) => Container(
+        height: 6,
+        decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.7), borderRadius: BorderRadius.circular(3)),
+        alignment: Alignment.centerLeft,
+        child: AnimatedFractionallySizedBox(
+          duration: Dur.count,
+          curve: kEase,
+          widthFactor: value.clamp(0.02, 1.0),
+          child: Container(
+              decoration:
+                  BoxDecoration(color: C.accent, borderRadius: BorderRadius.circular(3))),
+        ),
+      );
 }
 
 /// The fused scene log: vision and sound events, newest first.

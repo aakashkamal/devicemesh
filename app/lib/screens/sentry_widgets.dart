@@ -162,66 +162,85 @@ class _Condition extends StatelessWidget {
   }
 }
 
-/// The alert, pinned over the top of the Scene screen. Tap to dismiss.
+/// The alert, pinned over the top of the Scene screen. Tap or swipe it up to
+/// dismiss; it also hides by itself after [SentryController.bannerFor].
 class SentryBanner extends StatelessWidget {
   const SentryBanner({super.key, required this.alert, required this.onDismiss});
   final SentryAlert alert;
   final VoidCallback onDismiss;
 
+  static const _pad = 12.0, _thumb = 64.0, _thumbRadius = 16.0;
+
   @override
   Widget build(BuildContext context) {
     final snap = alert.snapshot;
-    return Pressable(
-      onTap: onDismiss,
-      semanticLabel: 'Sentry alert: ${alert.title}. ${alert.sensors}. Dismiss',
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: C.accentInk,
-          borderRadius: BorderRadius.circular(R.tile - 6),
-          boxShadow: [
-            BoxShadow(
-                color: C.accentInk.withValues(alpha: 0.18),
-                blurRadius: 20,
-                offset: const Offset(0, 6)),
-          ],
-        ),
-        child: Row(children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(R.small),
-            child: SizedBox(
-              width: 60,
-              height: 60,
-              child: snap == null
-                  ? ColoredBox(
-                      color: Colors.white.withValues(alpha: 0.08),
-                      child: const Icon(LucideIcons.camera, size: 22, color: Colors.white54))
-                  : RawImage(image: snap, fit: BoxFit.cover),
+    return Dismissible(
+      key: ValueKey(alert.at),
+      direction: DismissDirection.up,
+      onDismissed: (_) => onDismiss(),
+      child: Pressable(
+        onTap: onDismiss,
+        semanticLabel: 'Sentry alert at ${hhmmss(alert.at)}: ${alert.title}. '
+            '${alert.sensors}. Tap to dismiss',
+        child: Container(
+          padding: const EdgeInsets.all(_pad),
+          decoration: BoxDecoration(
+            color: C.accentInk,
+            // Concentric with the snapshot: inner radius + padding.
+            borderRadius: BorderRadius.circular(_thumbRadius + _pad),
+            boxShadow: [
+              BoxShadow(
+                  color: C.accentInk.withValues(alpha: 0.18),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Row(children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(_thumbRadius),
+              child: SizedBox.square(
+                dimension: _thumb,
+                child: snap == null
+                    ? ColoredBox(
+                        color: Colors.white.withValues(alpha: 0.08),
+                        child: const Icon(LucideIcons.camera, size: 22, color: Colors.white54))
+                    : RawImage(image: snap, fit: BoxFit.cover),
+              ),
             ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const Icon(LucideIcons.shieldCheck, size: 14, color: C.accentLight),
-                const SizedBox(width: 6),
-                Text('Sentry alert', style: T.caption(C.accentLight)),
-                const Spacer(),
-                Text(hhmmss(alert.at), style: T.tabular(T.caption(C.accentLight))),
-              ]),
-              const SizedBox(height: 2),
-              Text(alert.title,
-                  style: T.title18(Colors.white), maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 2),
-              Text(alert.sensors,
-                  style: T.caption(Colors.white.withValues(alpha: 0.72)),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis),
-            ]),
-          ),
-          const SizedBox(width: 4),
-          const Icon(LucideIcons.x, size: 18, color: Colors.white54),
-        ]),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    const Icon(LucideIcons.shieldCheck, size: 13, color: C.accentLight),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text('SENTRY ALERT',
+                          style: T.caption(C.accentLight)
+                              .copyWith(fontWeight: FontWeight.w600, letterSpacing: 0.8),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(hhmmss(alert.at), style: T.tabular(T.caption(C.accentLight))),
+                  ]),
+                  const SizedBox(height: 3),
+                  Text(alert.title,
+                      style: T.title18(Colors.white),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                  const SizedBox(height: 2),
+                  Text(alert.sensors,
+                      style: T.caption(Colors.white.withValues(alpha: 0.72)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+          ]),
+        ),
       ),
     );
   }
