@@ -109,6 +109,7 @@ class SentryEngine {
     this.preset = SentryPreset.talking,
     this.window = const Duration(seconds: 5),
     this.cooldown = const Duration(seconds: 12),
+    this.eventGap = const Duration(seconds: 10),
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
@@ -117,15 +118,20 @@ class SentryEngine {
   /// Both halves must happen within this time of each other.
   final Duration window;
 
-  /// No second alert this soon after one (one event, one alert).
+  /// No second alert this soon after one.
   final Duration cooldown;
+
+  /// How long either half must be absent before an event counts as over.
+  /// Longer than [window]: on a real camera a person drops out of detection
+  /// for a few seconds now and then, which must not start a new event.
+  final Duration eventGap;
   final DateTime Function() _now;
 
   SentryHit? _seen, _heard;
   DateTime? _lastAlert;
 
   /// One event, one alert: after an alert the rule waits until the event has
-  /// ended (either half absent for longer than [window]) before it can fire
+  /// ended (either half absent for longer than [eventGap]) before it can fire
   /// again, so a long conversation raises one alert, not one every cooldown.
   bool _ready = true;
 
@@ -160,7 +166,9 @@ class SentryEngine {
 
   /// Before a new hit: if either half had lapsed, the previous event is over.
   void _noteGap() {
-    if (seen == null || heard == null) _ready = true;
+    final t = _now();
+    bool over(SentryHit? h) => h == null || t.difference(h.at) > eventGap;
+    if (over(_seen) || over(_heard)) _ready = true;
   }
 
   SentryAlert? _check() {

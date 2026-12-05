@@ -59,18 +59,37 @@ void main() {
     }
   });
 
-  test('a new event after a gap alerts again (cooldown still applies)', () {
+  test('a person dropping out of detection for a few seconds is the same event', () {
     final e = engine();
     e.onVision(['person'], 'cam', 'a');
     expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
-    wait(6000); // silence longer than the window: the event ended
+    for (var i = 0; i < 5; i++) {
+      wait(8000); // detector lost the person for 8 s, still talking
+      e.onSound(['Speech'], 'mic', 'b');
+      expect(e.onVision(['person'], 'cam', 'a'), isNull, reason: 'dropout ${i + 1}');
+    }
+  });
+
+  test('a new event after a real gap alerts again', () {
+    final e = engine();
     e.onVision(['person'], 'cam', 'a');
-    expect(e.onSound(['Yell'], 'mic', 'b'), isNull, reason: 'within the 12 s cooldown');
-    wait(7000);
-    e.onVision(['person'], 'cam', 'a');
-    wait(6000);
-    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
+    wait(13000); // silent and out of view: longer than the event gap and cooldown
+    expect(e.onVision(['person'], 'cam', 'a'), isNull, reason: 'the old voice has expired');
     expect(e.onSound(['Yell'], 'mic', 'b')?.title, 'Person + Yell');
+  });
+
+  test('cooldown holds even if a new event starts quickly', () {
+    final e = engine();
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
+    wait(10500);
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNull, reason: '10.5 s < 12 s cooldown');
+    wait(2000);
+    // Whichever half arrives once the cooldown is over completes the alert.
+    final a = e.onVision(['person'], 'cam', 'a') ?? e.onSound(['Speech'], 'mic', 'b');
+    expect(a, isNotNull, reason: 'cooldown over, still a new event');
   });
 
   test('loud-noise rule: a clap or knock with a person in view', () {
