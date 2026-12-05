@@ -15,17 +15,19 @@ import 'package:uuid/uuid.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../ui/motion.dart';
+import 'app_background.dart';
 import 'device_profile.dart';
 import 'models.dart';
 import 'nsd_discovery.dart';
 import 'ml_provider.dart';
 import 'providers.dart';
+import 'worker_controller.dart';
 
 class CoordinatorController extends Notifier<CoordinatorState> {
   MeshCoordinator? _c;
   NsdDiscovery? _nsd;
   StreamSubscription<MeshEvent>? _sub;
-  Timer? _tick;
+  Timer? _tick, _addrTimer;
   final _completions = <int>[]; // ms timestamps
   final _latencies = <int>[];
   final _deadMoved = <String, int>{};
@@ -156,9 +158,11 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     _syncInvite();
     _sub = c.events.listen(_onEvent);
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => _refresh());
+    _addrTimer = Timer.periodic(const Duration(seconds: 5), (_) => _checkAddress());
     try {
       await WakelockPlus.enable();
     } catch (_) {}
+    unawaited(startMeshService('Coordinating mesh ${state.meshName}'));
     final nsd = _nsd = NsdDiscovery();
     try {
       await nsd.advertise(
@@ -208,6 +212,81 @@ class CoordinatorController extends Notifier<CoordinatorState> {
         name: t.name,
         coordinatorPub: t.pub,
         code: c.joinCode!);
+  }
+
+  bool _checkingAddr = false;
+
+  /// The LAN address can change while coordinating (Wi-Fi off/on, another
+  /// network, DHCP renewal). Re-read it so the invite/QR and the Nearby
+  /// advert stay valid instead of showing "No Wi-Fi address found" forever.
+  Future<void> _checkAddress() async {
+    final c = _c;
+    if (c == null || _checkingAddr) return;
+    _checkingAddr = true;
+    try {
+      final ip = await _lanIp() ?? '';
+      if (_c != c || ip == _host) return;
+      _host = ip;
+      state = state.copyWith(ip: ip);
+      _syncInvite();
+      if (ip.isNotEmpty) {
+        _log('Network changed: now at $ip', LogKind.info);
+        await _nsd?.readvertise();
+      }
+    } finally {
+      _checkingAddr = false;
+    }
+  }
+
+  bool _merging = false;
+  DateTime _lastMergeCheck = DateTime(0);
+
+  /// Heals a split: if another coordinator of this same mesh is running and
+  /// the agreed rule ([MeshCoordinator.shouldYieldTo]) says this one should
+  /// hand over, this phone stops coordinating and joins it as a worker. Only
+  /// ever happens while no phone is connected here.
+  Future<void> _maybeMerge(MeshCoordinator c) async {
+    final now = DateTime.now();
+    if (_merging || now.difference(_lastMergeCheck).inSeconds < 3) return;
+    _lastMergeCheck = now;
+    if (state.bench.running || c.streams.isNotEmpty) return;
+    final code = c.joinCode;
+    if (code == null) return;
+    for (final t in _visible) {
+      if (t.meshId != c.meshId || t.nodeId == c.nodeId || t.host.isEmpty) continue;
+      MeshDescriptor d;
+      try {
+        d = await MeshDescriptor.fetch(
+            host: t.host, port: t.port, timeout: const Duration(seconds: 2));
+      } catch (_) {
+        continue; // stale advert or unreachable
+      }
+      if (_c != c || _merging) return;
+      if (d.meshId != c.meshId || d.nodeId.isEmpty) continue;
+      if (!c.shouldYieldTo(otherNodeId: d.nodeId, otherEpoch: d.epoch, otherOnline: d.online)) {
+        continue;
+      }
+      _merging = true;
+      final inv = PairingInvite(
+          meshId: d.meshId,
+          host: t.host,
+          port: t.port,
+          name: t.name,
+          coordinatorPub: d.pub,
+          code: code);
+      final worker = ref.read(workerProvider.notifier);
+      final route = ref.read(appRouteProvider.notifier);
+      final rejoinErr = ref.read(rejoinErrorProvider.notifier);
+      await stop();
+      route.go(AppRoute.worker);
+      final err = await worker.joinInvite(inv);
+      _merging = false;
+      if (err != null) {
+        rejoinErr.state = err;
+        route.go(AppRoute.role);
+      }
+      return;
+    }
   }
 
   Future<String?> _lanIp() async {
@@ -262,6 +341,15 @@ class CoordinatorController extends Notifier<CoordinatorState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('coordSecurity', jsonEncode(await sec.toJson()));
     } catch (_) {}
+  }
+
+  /// Removes an offline phone from the paired list (it needs the code again).
+  void forgetPhone(String id) {
+    final c = _c;
+    if (c == null || !c.forgetPhone(id)) return;
+    _names.remove(id);
+    _saveSecurity();
+    _refresh(force: true);
   }
 
   void rotateCode() {
@@ -434,6 +522,7 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     ];
     final online = nodes.where((n) => !n.isLocal && n.alive).length;
     final succ = _successor(c, online);
+    if (online == 0 && _visible.isNotEmpty) unawaited(_maybeMerge(c));
     state = state.copyWith(
         nodes: nodes,
         takenOverBy: succ,
@@ -527,6 +616,8 @@ class CoordinatorController extends Notifier<CoordinatorState> {
 
   Future<void> stop() async {
     _tick?.cancel();
+    _addrTimer?.cancel();
+    unawaited(stopMeshService());
     await _sub?.cancel();
     await _seen?.cancel();
     _seen = null;

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show WebSocketException;
 import 'dart:math';
 
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../sensors/camera_source.dart';
 import '../sensors/mic_source.dart';
+import 'app_background.dart';
 import 'device_profile.dart';
 import 'coordinator_controller.dart';
 import 'ml_provider.dart';
@@ -216,11 +218,12 @@ class WorkerController extends Notifier<WorkerState> {
   PairingInvite? get lastInvite => _last;
 
   /// Returns null on success, else a human error.
-  Future<String?> joinInvite(PairingInvite inv) async {
+  Future<String?> joinInvite(PairingInvite inv, {bool keepRetryFlag = false}) async {
     // One worker per phone: ignore re-entrant joins, replace any old worker
     // (two workers with the same node id would keep displacing each other).
     if (_joining) return null;
     _joining = true;
+    if (!keepRetryFlag) _retriedFreshKey = false;
     try {
       await _teardown();
       return await _join(inv);
@@ -230,6 +233,7 @@ class WorkerController extends Notifier<WorkerState> {
   }
 
   bool _joining = false;
+  bool _retriedFreshKey = false;
   Timer? _rttTimer;
 
   Future<void> _teardown() async {
@@ -296,11 +300,33 @@ class WorkerController extends Notifier<WorkerState> {
             (p) => state = state.copyWith(sharing: Sharing.mic),
             () => state = state.copyWith(sharing: Sharing.none)));
     _sub = w.events.listen(_onEvent);
-    try {
-      await w.connect(inv.wsUri, invite: inv);
-    } catch (_) {
+    // A coordinator busy pairing other phones (or flooded) answers slowly or
+    // with 503; retry a few times before giving up.
+    Object? lastErr;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        await w.connect(inv.wsUri, invite: inv);
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        final retryable = e is TimeoutException ||
+            (e is WebSocketException && e.message.contains('503'));
+        if (!retryable) break;
+        await Future<void>.delayed(Duration(seconds: 1 + attempt));
+      }
+    }
+    if (lastErr != null) {
       await _sub?.cancel();
-      return 'Couldn’t reach ${inv.name.isEmpty ? inv.host : inv.name}. Check that you’re on the same Wi-Fi.'
+      _sub = null;
+      try {
+        await w.leave(); // releases the standby listener
+      } catch (_) {}
+      final who = inv.name.isEmpty ? inv.host : inv.name;
+      if (lastErr is WebSocketException && lastErr.message.contains('503')) {
+        return '$who is busy pairing other phones. Try again in a few seconds.';
+      }
+      return 'Couldn’t reach $who. Check that you’re on the same Wi-Fi.'
           '${defaultTargetPlatform == TargetPlatform.iOS ? ' On iPhone, also allow Settings › Privacy & Security › Local Network › DeviceMesh.' : ''}';
     }
     _w = w;
@@ -308,6 +334,8 @@ class WorkerController extends Notifier<WorkerState> {
     try {
       await WakelockPlus.enable();
     } catch (_) {}
+    unawaited(startMeshService(
+        'Working for ${inv.name.isEmpty ? 'a mesh' : inv.name}'));
     _capsTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshCaps());
     _rttTimer?.cancel();
     _rttTimer = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -333,8 +361,10 @@ class WorkerController extends Notifier<WorkerState> {
         state = state.copyWith(status: WorkerStatus.idle);
         // After a takeover the worker is on a new coordinator; keep "Rejoin"
         // pointing at it.
+        // Compare the whole invite: a takeover can keep host and port but
+        // change the coordinator key, and a rotation changes the code.
         final inv = _w?.invite;
-        if (inv != null && (inv.host != _last?.host || inv.port != _last?.port)) {
+        if (inv != null && inv.toUri().toString() != _last?.toUri().toString()) {
           _last = inv;
           unawaited(SharedPreferences.getInstance()
               .then((p) => p.setString('lastInvite', inv.toUri().toString())));
@@ -363,7 +393,34 @@ class WorkerController extends Notifier<WorkerState> {
             }
           });
         }
+      case WorkerEventType.taskCancelled:
+        _running = max(0, _running - 1);
+        _startedAt.remove(e.chunkId);
+        if (_running == 0) {
+          _idleTimer?.cancel();
+          _idleTimer = Timer(const Duration(milliseconds: 600), () {
+            if (_running == 0 && state.status == WorkerStatus.working) {
+              state = state.copyWith(status: WorkerStatus.idle);
+            }
+          });
+        }
       case WorkerEventType.rejected:
+        // A saved invite can hold a stale coordinator key (the mesh moved to
+        // another phone, or the original coordinator restarted). Refresh the
+        // key from the coordinator and try once more before giving up.
+        final last = _last;
+        if (last != null && !_retriedFreshKey) {
+          _retriedFreshKey = true;
+          unawaited(() async {
+            final fresh = await last.refreshed();
+            if (fresh != null && fresh.coordinatorPub != last.coordinatorPub) {
+              final err = await joinInvite(fresh, keepRetryFlag: true);
+              if (err == null) return;
+            }
+            state = state.copyWith(status: WorkerStatus.rejected);
+          }());
+          return;
+        }
         state = state.copyWith(status: WorkerStatus.rejected);
       case WorkerEventType.failoverStarted:
         state = state.copyWith(status: WorkerStatus.coordinatorLost);
@@ -421,6 +478,7 @@ class WorkerController extends Notifier<WorkerState> {
 
   Future<void> leave() async {
     await _teardown();
+    unawaited(stopMeshService());
     try {
       await WakelockPlus.disable();
     } catch (_) {}

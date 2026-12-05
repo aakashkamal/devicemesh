@@ -1,6 +1,8 @@
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import '../config.dart';
+import '../model/capabilities.dart';
 import 'registry.dart';
 
 /// A unit of work.
@@ -81,20 +83,39 @@ class Scheduler {
   /// Configuration.
   final MeshConfig config;
 
-  /// score = bench x battery / (inflight+1) / max(rtt, 1).
-  double scoreFor(NodeRecord n, {int extraInflight = 0}) {
-    final c = n.caps;
-    final double battery;
-    if (c.charging) {
-      battery = 1.0;
-    } else if (c.batteryPct < 15) {
-      battery = 0.05;
-    } else {
-      battery = (c.batteryPct / 100).clamp(0.2, 1.0);
-    }
-    final inflight = n.inflight.length + extraInflight;
-    return c.benchScore * battery / (inflight + 1) / (n.rttMs < 1 ? 1 : n.rttMs);
+  /// Battery weight: 1.0 charging; 0.05 below 15 %; else pct/100 in 0.2..1.
+  static double batteryFactor(Capabilities c) {
+    if (c.charging) return 1.0;
+    if (c.batteryPct < 15) return 0.05;
+    return (c.batteryPct / 100).clamp(0.2, 1.0);
   }
+
+  /// Compute time (ms) assumed for a node with no measurement of the kind:
+  /// derived from its CPU benchmark (only a rough guide: the benchmark does
+  /// not predict ML speed well, so measurements replace it quickly).
+  static double benchEstimateMs(Capabilities c) => 4000 / max(c.benchScore, 1);
+
+  /// Expected time (ms) for [n] to return one more chunk of [kind]: the
+  /// chunks already queued on it plus this one, each taking its measured
+  /// compute time, plus one network round trip. [unmeasuredMs] is used when
+  /// [n] has not run [kind] yet (an optimistic guess so new phones get tried).
+  double expectedMs(NodeRecord n,
+      {String? kind, int extraInflight = 0, double? unmeasuredMs}) {
+    final measured = kind == null ? null : n.computeMs[kind];
+    final compute = measured ?? unmeasuredMs ?? benchEstimateMs(n.caps);
+    final inflight = n.inflight.length + extraInflight;
+    return (inflight + 1) * max(compute, 1) + (n.isLocal ? 0 : n.rttMs);
+  }
+
+  /// Higher is better: battery factor x 1000 / expected completion time.
+  /// Earlier versions divided by RTT alone, so the coordinator's own node
+  /// (RTT 0) won almost every chunk regardless of speed, and a CPU benchmark
+  /// that does not predict ML speed decided the rest.
+  double scoreFor(NodeRecord n,
+          {int extraInflight = 0, String? kind, double? unmeasuredMs}) =>
+      batteryFactor(n.caps) *
+      1000 /
+      expectedMs(n, kind: kind, extraInflight: extraInflight, unmeasuredMs: unmeasuredMs);
 
   /// Whether [n] may take [c] right now.
   bool isEligible(NodeRecord n, Chunk c, {int extraInflight = 0}) {
@@ -112,12 +133,19 @@ class Scheduler {
   /// Best eligible node for [c], or null.
   NodeRecord? pick(Chunk c, Iterable<NodeRecord> nodes,
       {Map<String, int> extra = const {}}) {
+    // Unmeasured nodes are assumed as fast as the fastest measured one, so
+    // each phone gets tried and then judged by what it really does.
+    double? fastest;
+    for (final n in nodes) {
+      final m = n.computeMs[c.kind];
+      if (m != null && (fastest == null || m < fastest)) fastest = m;
+    }
     NodeRecord? best;
     var bestScore = -1.0;
     for (final n in nodes) {
       final e = extra[n.id] ?? 0;
       if (!isEligible(n, c, extraInflight: e)) continue;
-      final s = scoreFor(n, extraInflight: e);
+      final s = scoreFor(n, extraInflight: e, kind: c.kind, unmeasuredMs: fastest);
       if (s > bestScore || (s == bestScore && n.id.compareTo(best!.id) < 0)) {
         best = n;
         bestScore = s;

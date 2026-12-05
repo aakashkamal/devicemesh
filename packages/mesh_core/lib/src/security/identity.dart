@@ -93,6 +93,56 @@ class JoinCode {
   }
 }
 
+/// A coordinator's public descriptor (`GET /mesh`).
+class MeshDescriptor {
+  /// Creates a descriptor.
+  const MeshDescriptor(
+      {required this.meshId, required this.pub, this.nodeId = '', this.epoch = 0, this.online = 0});
+
+  /// Mesh id.
+  final String meshId;
+
+  /// Coordinator public key (base64).
+  final String pub;
+
+  /// Coordinator node id ('' from older versions).
+  final String nodeId;
+
+  /// Coordinator generation.
+  final int epoch;
+
+  /// Remote phones online at that coordinator.
+  final int online;
+
+  /// Fetches `http://host:port/mesh`. Throws on network or format errors.
+  static Future<MeshDescriptor> fetch(
+      {required String host, required int port, Duration timeout = const Duration(seconds: 4)}) async {
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.get(host, port, '/mesh').timeout(timeout);
+      final res = await req.close().timeout(timeout);
+      if (res.statusCode != 200) {
+        throw HttpException('mesh descriptor: HTTP ${res.statusCode}');
+      }
+      final body = await utf8.decodeStream(res).timeout(timeout);
+      final j = jsonDecode(body);
+      if (j is! Map || j['pub'] is! String || j['meshId'] is! String) {
+        throw const FormatException('bad mesh descriptor');
+      }
+      unb64(j['pub'] as String); // validates base64
+      return MeshDescriptor(
+        meshId: j['meshId'] as String,
+        pub: j['pub'] as String,
+        nodeId: j['nodeId'] is String ? j['nodeId'] as String : '',
+        epoch: (j['epoch'] as num?)?.toInt() ?? 0,
+        online: (j['online'] as num?)?.toInt() ?? 0,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+}
+
 /// What a QR code carries: everything a phone needs to join a mesh.
 class PairingInvite {
   /// Creates an invite. [code] is the display form (`XXXX-XXXX-XXXX-XXXX`).
@@ -171,29 +221,28 @@ class PairingInvite {
   }) async {
     final norm = JoinCode.normalize(code);
     if (norm == null) throw const FormatException('bad join code');
-    final client = HttpClient()..connectionTimeout = timeout;
+    final d = await MeshDescriptor.fetch(host: host, port: port, timeout: timeout);
+    return PairingInvite(
+      meshId: d.meshId,
+      host: host,
+      port: port,
+      name: name,
+      coordinatorPub: d.pub,
+      code: JoinCode.format(norm),
+    );
+  }
+
+  /// Same invite with the coordinator key refreshed from [host]'s public
+  /// descriptor, if it serves the same mesh. Used when a saved "Rejoin"
+  /// invite predates a takeover (new key) or a restart (old key). Safe: the
+  /// code-keyed proof still has to match on both sides.
+  Future<PairingInvite?> refreshed({Duration timeout = const Duration(seconds: 4)}) async {
     try {
-      final req = await client.get(host, port, '/mesh').timeout(timeout);
-      final res = await req.close().timeout(timeout);
-      if (res.statusCode != 200) {
-        throw HttpException('mesh descriptor: HTTP ${res.statusCode}');
-      }
-      final body = await utf8.decodeStream(res).timeout(timeout);
-      final j = jsonDecode(body);
-      if (j is! Map || j['pub'] is! String || j['meshId'] is! String) {
-        throw const FormatException('bad mesh descriptor');
-      }
-      unb64(j['pub'] as String); // validates base64
-      return PairingInvite(
-        meshId: j['meshId'] as String,
-        host: host,
-        port: port,
-        name: name,
-        coordinatorPub: j['pub'] as String,
-        code: JoinCode.format(norm),
-      );
-    } finally {
-      client.close(force: true);
+      final d = await MeshDescriptor.fetch(host: host, port: port, timeout: timeout);
+      if (d.meshId != meshId) return null;
+      return copyWith(coordinatorPub: d.pub);
+    } catch (_) {
+      return null;
     }
   }
 

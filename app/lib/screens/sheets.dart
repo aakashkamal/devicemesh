@@ -344,6 +344,13 @@ class SecuritySheet extends ConsumerWidget {
                   child: Text(p.name,
                       style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
               Text('key ${p.fingerprint}', style: T.tabular(T.caption())),
+              // Offline phones can be forgotten; they then need the code again.
+              if (!s.nodes.any((n) => n.id == p.id && n.alive))
+                TextButton(
+                  onPressed: () =>
+                      ref.read(coordinatorProvider.notifier).forgetPhone(p.id),
+                  child: Text('Forget', style: T.caption(C.bad)),
+                ),
             ]),
           ),
     ]);

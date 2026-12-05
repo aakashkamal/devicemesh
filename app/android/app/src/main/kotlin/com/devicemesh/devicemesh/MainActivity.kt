@@ -11,11 +11,25 @@ class MainActivity : FlutterActivity() {
         // with it): send the app to the background instead, like a call app.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "devicemesh/app")
             .setMethodCallHandler { call, result ->
-                if (call.method == "moveToBackground") {
-                    moveTaskToBack(true)
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+                when (call.method) {
+                    "moveToBackground" -> {
+                        moveTaskToBack(true)
+                        result.success(null)
+                    }
+                    // Keeps the mesh alive in the background (see MeshService).
+                    "startMeshService" -> {
+                        try {
+                            MeshService.start(this, call.argument<String>("text") ?: "Connected to a mesh")
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.success(false)
+                        }
+                    }
+                    "stopMeshService" -> {
+                        MeshService.stop(this)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
                 }
             }
     }

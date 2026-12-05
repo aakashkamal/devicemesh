@@ -31,8 +31,28 @@ class NsdDiscovery implements core.Discovery {
     return v == null ? '' : utf8.decode(v, allowMalformed: true);
   }
 
+  (core.NodeAdvert, String, String)? _last;
+
+  /// Registers the last advert again (after the phone's address changed, so
+  /// the service is announced on the new network).
+  Future<void> readvertise() async {
+    final l = _last;
+    if (l == null) return;
+    final r = _reg;
+    _reg = null;
+    if (r != null) {
+      try {
+        await nsd.unregister(r);
+      } catch (_) {}
+    }
+    try {
+      await advertise(l.$1, name: l.$2, pub: l.$3);
+    } catch (_) {}
+  }
+
   @override
   Future<void> advertise(core.NodeAdvert a, {String name = '', String pub = ''}) async {
+    _last = (a, name, pub);
     try {
       _reg = await nsd.register(nsd.Service(
         name: 'dm-${a.nodeId.substring(0, 8)}',

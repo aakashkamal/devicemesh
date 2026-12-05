@@ -19,6 +19,10 @@ enum WorkerEventType {
   disconnected,
   taskStarted,
   taskDone,
+
+  /// A started task ended without a result (cancelled, stream stopped or
+  /// connection lost), so UIs counting running tasks can decrement.
+  taskCancelled,
   rejected,
   failoverStarted,
   promotedToCoordinator,
@@ -313,6 +317,9 @@ class MeshWorker {
   void _onRefused(PeerConnection conn, String reason) {
     final pr = _pairResult;
     if (pr != null && !pr.isCompleted) pr.complete(false);
+    // Drop the link first so isConnected is false by the time anyone reacts
+    // to the rejection.
+    if (_conn == conn) _conn = null;
     if (!_failingOver) {
       _halt();
       _emit(WorkerEvent(WorkerEventType.rejected, detail: reason));
@@ -398,7 +405,10 @@ class MeshWorker {
       case MessageType.heartbeat:
         final r = env.payload['rtt'];
         if (r is num) coordinatorRttMs = r.toDouble();
-        conn.sendMessage(MessageType.heartbeatAck, {'ts': env.payload['ts']});
+        // 'wall' lets the coordinator estimate this phone's clock offset, so
+        // sensor timestamps can be compared across phones.
+        conn.sendMessage(MessageType.heartbeatAck,
+            {'ts': env.payload['ts'], 'wall': DateTime.now().millisecondsSinceEpoch});
       case MessageType.pairOk:
         _coordinatorId = env.payload['coordinatorId'] as String?;
         _meshId = env.payload['meshId'] as String? ?? _meshId;
@@ -454,9 +464,13 @@ class MeshWorker {
       _log?.call('handler failed: $e');
       out = {'chunkId': chunkId, 'error': '$e'};
     }
-    if (_running[chunkId] != token) return; // cancelled or connection lost
+    if (_running[chunkId] != token || _hung || conn != _conn) {
+      // Cancelled, stream stopped or connection lost: no result to send.
+      if (_running[chunkId] == token) _running.remove(chunkId);
+      _emit(WorkerEvent(WorkerEventType.taskCancelled, chunkId: chunkId));
+      return;
+    }
     _running.remove(chunkId);
-    if (_hung || conn != _conn) return;
     conn.sendMessage(MessageType.result, out, binary: bytes);
     _emit(WorkerEvent(WorkerEventType.taskDone, chunkId: chunkId));
   }
@@ -543,14 +557,50 @@ class MeshWorker {
   }
 
   void _failoverTick() {
+    final now = DateTime.now();
+    final last = _lastFailTick;
+    _lastFailTick = now;
     if (_stopped || _hung || _failingOver || _promoted || _members == null) return;
-    if (DateTime.now().difference(_lastHeard) > config.deadAfter) {
+    // If this worker's own loop was frozen (app backgrounded, OEM freezer, long
+    // GC), the silence is ours, not the coordinator's: shift the window by the
+    // stall instead of declaring the coordinator dead the moment we thaw.
+    if (last != null) {
+      final late = now.difference(last) - _failTickInterval;
+      if (late > _failTickInterval * 2) {
+        _lastHeard = _lastHeard.add(late);
+        return;
+      }
+    }
+    if (now.difference(_lastHeard) > config.deadAfter) {
       unawaited(_failover());
     }
   }
 
+  DateTime? _lastFailTick;
+  Duration get _failTickInterval => Duration(
+      milliseconds: (config.heartbeatInterval.inMilliseconds ~/ 2).clamp(20, 500));
+
   Future<void> _failover() async {
     _failingOver = true;
+    // Only take over when the coordinator is really gone: if this phone is the
+    // one off the network, or the coordinator still answers, promoting would
+    // split the mesh into two coordinators.
+    final verdict = await _probeCoordinator();
+    if (_stopped || _promoted) return;
+    if (verdict != _Probe.dead) {
+      _log?.call(verdict == _Probe.selfOffline
+          ? 'coordinator silent but this phone is offline: not taking over'
+          : 'coordinator silent but still reachable: reconnecting');
+      _failingOver = false;
+      _lastHeard = DateTime.now();
+      final old = _conn;
+      if (old != null) {
+        await old.close(4001); // _onDisconnected starts the reconnect loop
+      } else {
+        unawaited(_reconnectLoop());
+      }
+      return;
+    }
     _emit(const WorkerEvent(WorkerEventType.failoverStarted));
     _log?.call('coordinator silent: starting failover');
     final old = _conn;
@@ -603,14 +653,77 @@ class MeshWorker {
     return false;
   }
 
+  /// Checks whether the silent coordinator is really gone before failover.
+  Future<_Probe> _probeCoordinator() async {
+    final uri = _uri;
+    if (uri == null) return _Probe.dead;
+    final host = InternetAddress.tryParse(uri.host);
+    if (host == null || !host.isLoopback) {
+      if (!await hasLanInterface()) return _Probe.selfOffline;
+    }
+    final client = HttpClient()..connectionTimeout = config.deadAfter;
+    try {
+      final req = await client
+          .getUrl(Uri(scheme: 'http', host: uri.host, port: uri.port, path: '/mesh'))
+          .timeout(config.deadAfter);
+      final res = await req.close().timeout(config.deadAfter);
+      await res.drain<void>();
+      // Any HTTP answer means the coordinator's event loop is running.
+      return _Probe.alive;
+    } on SocketException catch (e) {
+      return _offlineErrnos.contains(e.osError?.errorCode)
+          ? _Probe.selfOffline
+          : _Probe.dead;
+    } catch (_) {
+      return _Probe.dead;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// errno values meaning "this device cannot send at all" (no route, or the
+  /// OS firewalled the app, e.g. Android Battery Saver): Linux/Android
+  /// EPERM 1, EACCES 13, ENETUNREACH 101; Darwin ENETUNREACH 51; Windows
+  /// WSAEACCES 10013, WSAENETUNREACH 10051.
+  static const _offlineErrnos = {1, 13, 51, 101, 10013, 10051};
+
+  /// True if a LAN-capable interface (not cellular/VPN) has an IPv4 address.
+  static Future<bool> hasLanInterface() async {
+    try {
+      final ifs = await NetworkInterface.list(type: InternetAddressType.IPv4);
+      final cellular = RegExp(r'^(rmnet|ccmni|pdp_ip|tun|utun|ipsec|ppp|dummy|v4-)');
+      return ifs.any((i) =>
+          !cellular.hasMatch(i.name.toLowerCase()) &&
+          i.addresses.any((a) => !a.isLoopback && !a.isLinkLocal));
+    } catch (_) {
+      return true; // cannot tell: do not block failover
+    }
+  }
+
   Future<HttpServer> _bindStandby() async {
+    HttpServer? server;
     if (config.standbyPort > 0) {
       try {
-        return await HttpServer.bind(InternetAddress.anyIPv4, config.standbyPort);
+        server = await HttpServer.bind(InternetAddress.anyIPv4, config.standbyPort);
       } catch (_) {} // in use (e.g. several nodes on one machine)
     }
-    return HttpServer.bind(InternetAddress.anyIPv4, 0);
+    server ??= await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    server.idleTimeout = const Duration(seconds: 10);
+    // Answer at once while on standby (instead of leaving callers hanging);
+    // after promotion every request goes to the new coordinator.
+    server.listen((req) {
+      final c = _promotedCoordinator;
+      if (c != null) {
+        unawaited(c.handleRequest(req));
+        return;
+      }
+      req.response.statusCode = HttpStatus.serviceUnavailable;
+      unawaited(req.response.close().catchError((_) {}));
+    }, onError: (Object e) => _log?.call('standby: $e'));
+    return server;
   }
+
+  MeshCoordinator? _promotedCoordinator;
 
   Future<void> _promote(List<MemberInfo> cands) async {
     final sec = CoordinatorSecurity(
@@ -632,7 +745,8 @@ class MeshWorker {
     _promoted = true;
     _halt();
     if (server != null) {
-      await c.startOnServer(server);
+      await c.startOnServer(server, listen: false);
+      _promotedCoordinator = c;
     } else {
       await c.start();
     }
@@ -665,6 +779,8 @@ class MeshWorker {
     }
   }
 }
+
+enum _Probe { alive, dead, selfOffline }
 
 class _Hs {
   _Hs(this.code, this.coordPub, this.nonce);

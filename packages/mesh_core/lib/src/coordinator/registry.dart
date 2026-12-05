@@ -67,6 +67,37 @@ class NodeRecord {
     rttMs = _hasRtt ? 0.3 * ms + 0.7 * rttMs : ms;
     _hasRtt = true;
   }
+
+  /// Node wall clock minus coordinator wall clock (ms); null until measured.
+  /// Phones' clocks differ by hundreds of ms even with network time, so
+  /// timestamps the node puts on sensor frames are corrected with this.
+  double? clockOffsetMs;
+
+  final _clock = <(double, double)>[]; // (rtt, offset)
+
+  /// Adds an NTP-style sample: [offsetMs] measured over a round trip of
+  /// [rtt] ms. Uses the lowest-RTT recent sample (least queuing error).
+  void addClockSample(double rtt, double offsetMs) {
+    _clock.add((rtt, offsetMs));
+    if (_clock.length > 16) _clock.removeAt(0);
+    var best = _clock.first;
+    for (final s in _clock) {
+      if (s.$1 < best.$1) best = s;
+    }
+    clockOffsetMs = best.$2;
+  }
+
+  /// Measured compute time per task kind (EWMA, ms).
+  final Map<String, double> computeMs = {};
+
+  /// Folds a measured compute time for [kind] into [computeMs].
+  void addComputeSample(String kind, double ms) {
+    final old = computeMs[kind];
+    computeMs[kind] = old == null ? ms : 0.3 * ms + 0.7 * old;
+  }
+
+  /// When the node went dead or left (for pruning).
+  DateTime? goneAt;
 }
 
 /// Collection of [NodeRecord]s keyed by id.
@@ -78,6 +109,9 @@ class NodeRegistry {
 
   /// Stores [r].
   void put(NodeRecord r) => _nodes[r.id] = r;
+
+  /// Forgets [id] (a node that left, or has been dead for a long time).
+  void remove(String id) => _nodes.remove(id);
 
   /// All records.
   List<NodeRecord> get all => List.unmodifiable(_nodes.values);

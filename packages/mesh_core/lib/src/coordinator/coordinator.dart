@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart' show SecretKey;
@@ -215,6 +216,21 @@ class MeshCoordinator {
   /// Current consent of the local worker.
   Consent get localConsent => _localConsent;
 
+  /// Remote nodes currently alive.
+  int get onlineRemoteCount =>
+      _registry.alive.where((n) => !n.isLocal && _conns.containsKey(n.id)).length;
+
+  /// True if this coordinator should hand over to [other], another
+  /// coordinator of the same mesh found after a split. The one with more
+  /// online phones wins; then the newer epoch; then the lower node id. Only a
+  /// coordinator with no online phones ever yields, so nobody gets dropped.
+  bool shouldYieldTo({required String otherNodeId, required int otherEpoch, required int otherOnline}) {
+    if (otherNodeId == nodeId || onlineRemoteCount > 0) return false;
+    if (otherOnline != 0) return true;
+    if (otherEpoch != epoch) return otherEpoch > epoch;
+    return otherNodeId.compareTo(nodeId) < 0;
+  }
+
   /// QR payload for [host] (the coordinator's LAN address). Secure only.
   PairingInvite invite({required String host, String name = ''}) {
     final sec = _sec;
@@ -240,6 +256,17 @@ class MeshCoordinator {
     return sec.code;
   }
 
+  /// Forgets a paired phone that is not connected: its pin is removed, so it
+  /// needs the current code to join again. Returns false if it is online.
+  bool forgetPhone(String id) {
+    final n = _registry[id];
+    if (n != null && n.status == NodeStatus.alive) return false;
+    _sec?.pins.remove(id);
+    _registry.remove(id);
+    _sendMembers();
+    return true;
+  }
+
   /// Registers an in-process executor for [kind] (local worker).
   void registerLocalHandler(String kind, TaskHandler handler) =>
       _localHandlers[kind] = handler;
@@ -259,7 +286,9 @@ class MeshCoordinator {
   }
 
   /// Starts serving on an already bound [server] (failover standby listener).
-  Future<void> startOnServer(HttpServer server) async {
+  /// With [listen] false the caller already listens on [server] and must pass
+  /// every request to [handleRequest].
+  Future<void> startOnServer(HttpServer server, {bool listen = true}) async {
     if (_wantSecure && _sec == null) _sec = await CoordinatorSecurity.create();
     final lw = localWorker;
     if (lw != null) {
@@ -276,7 +305,10 @@ class MeshCoordinator {
       _emit(NodeJoined(nodeId, caps));
     }
     _server = server;
-    server.listen(handleRequest, onError: (Object e) => _log?.call('server: $e'));
+    server.idleTimeout = const Duration(seconds: 10);
+    if (listen) {
+      server.listen(handleRequest, onError: (Object e) => _log?.call('server: $e'));
+    }
     _hbTimer = Timer.periodic(config.heartbeatInterval, (_) => _heartbeatTick());
     final monMs = (config.heartbeatInterval.inMilliseconds ~/ 4).clamp(5, 250);
     _monInterval = Duration(milliseconds: monMs);
@@ -467,12 +499,18 @@ class MeshCoordinator {
     if (st != null) {
       final cm = (p['computeMs'] as num?)?.toInt() ?? 0;
       node.completed++;
+      node.addComputeSample(chunk.kind, cm.toDouble());
       metrics.recordChunk(chunk.id, node.id, assigned, now, cm, true);
+      // sensorTs is on the camera phone's clock: convert it to ours. Without
+      // an offset yet, measure from when the frame reached the coordinator.
+      final off = _registry[st.sensorNodeId]?.clockOffsetMs;
+      final captured =
+          off == null ? chunk.receivedAtMs! : (chunk.sensorTs! - off).round();
       st.recordResult(LiveResult(
         streamId: st.streamId,
         seq: chunk.index,
         nodeId: node.id,
-        latencyMs: now - chunk.sensorTs!,
+        latencyMs: max(0, now - captured),
         computeMs: cm,
         output: _map(p['output']),
         data: env.binary,
@@ -567,6 +605,11 @@ class MeshCoordinator {
             'v': 1,
             'meshId': meshId,
             'pub': sec.identity.publicKeyB64,
+            // Lets two coordinators of one mesh (after a split) agree which
+            // one yields; see [shouldYieldTo].
+            'nodeId': nodeId,
+            'epoch': epoch,
+            'online': onlineRemoteCount,
           }));
         await req.response.close();
         return;
@@ -576,11 +619,33 @@ class MeshCoordinator {
       return;
     }
     // Unpaired peers get a small byte budget and a bounded number of slots,
-    // so nobody without the code can exhaust memory or connections.
+    // so nobody without the code can exhaust memory or connections. One host
+    // may hold only a few slots, and when all are taken the oldest idle one
+    // is dropped, so a flood cannot lock real phones out of joining.
+    final ip = req.connectionInfo?.remoteAddress;
+    if (ip != null && !ip.isLoopback) {
+      final fromHost = _pendingSessions.where((s) => s.remoteHost == ip.address).length;
+      if (fromHost >= maxUnauthenticatedPerHost) {
+        req.response.statusCode = HttpStatus.serviceUnavailable;
+        await req.response.close();
+        return;
+      }
+    }
     if (_unauthed >= maxUnauthenticated) {
-      req.response.statusCode = HttpStatus.serviceUnavailable;
-      await req.response.close();
-      return;
+      _Session? victim;
+      for (final s in _pendingSessions) {
+        if (!s.helloBusy) {
+          victim = s;
+          break;
+        }
+      }
+      if (victim == null) {
+        req.response.statusCode = HttpStatus.serviceUnavailable;
+        await req.response.close();
+        return;
+      }
+      victim.release?.call();
+      unawaited(victim.conn.close(1013)); // try again later
     }
     try {
       final cap = ByteCap(preAuthByteLimit);
@@ -595,10 +660,17 @@ class MeshCoordinator {
   /// capabilities and proof is about 1-2 KB).
   static const preAuthByteLimit = 64 * 1024;
 
-  /// Unpaired connections allowed at once; more are refused (503).
+  /// Unpaired connections allowed at once; a new one then replaces the
+  /// oldest idle one (503 only if all are mid-handshake).
   static const maxUnauthenticated = 16;
 
+  /// Unpaired connections one LAN host may hold at once (loopback exempt).
+  static const maxUnauthenticatedPerHost = 4;
+
   int _unauthed = 0;
+
+  /// Unpaired sessions, oldest first.
+  final _pendingSessions = <_Session>[];
 
   void _onSocket(WebSocket ws, String? remoteHost, [ByteCap? cap]) {
     if (_stopped) {
@@ -610,11 +682,13 @@ class MeshCoordinator {
         remoteHost,
         cap);
     _unauthed++;
+    _pendingSessions.add(s);
     var counted = true;
     void release() {
       if (counted) {
         counted = false;
         _unauthed--;
+        _pendingSessions.remove(s);
       }
     }
     s.release = release;
@@ -651,8 +725,14 @@ class MeshCoordinator {
       case MessageType.heartbeatAck:
         final ts = env.payload['ts'];
         if (ts is int) {
-          node.addRttSample(
-              ((_now().microsecondsSinceEpoch - ts) / 1000).clamp(0, 1e9).toDouble());
+          final rtt =
+              ((_now().microsecondsSinceEpoch - ts) / 1000).clamp(0, 1e9).toDouble();
+          node.addRttSample(rtt);
+          // The node's wall clock when it answered, vs ours at the midpoint.
+          final wall = env.payload['wall'];
+          if (wall is num) {
+            node.addClockSample(rtt, wall - (ts / 1000 + rtt / 2));
+          }
           _emit(NodeUpdated(id));
         }
       case MessageType.caps:
@@ -859,17 +939,36 @@ class MeshCoordinator {
 
   void _onLeave(NodeRecord node) {
     final conn = _conns.remove(node.id);
-    node.status = NodeStatus.left;
+    node
+      ..status = NodeStatus.left
+      ..goneAt = _now();
     _emit(NodeLeft(node.id));
     _stopStreamsOf(node.id, 'node_left', notify: false);
     _requeueAll(node, 'left');
+    // A phone that said goodbye is not "offline": drop it from the list (its
+    // pin stays, so it can rejoin without the code).
+    _registry.remove(node.id);
     _sendMembers();
     conn?.close(1000);
     _schedule();
   }
 
+  /// Dead nodes stay listed (as offline) this long, then are forgotten.
+  static const deadRetention = Duration(minutes: 10);
+
+  void _pruneGone(DateTime now) {
+    for (final n in _registry.all) {
+      final g = n.goneAt;
+      if (n.status == NodeStatus.dead && g != null && now.difference(g) > deadRetention) {
+        _registry.remove(n.id);
+      }
+    }
+  }
+
   void _markDead(NodeRecord node, String reason) {
-    node.status = NodeStatus.dead;
+    node
+      ..status = NodeStatus.dead
+      ..goneAt = _now();
     _emit(NodeDead(node.id, reason));
     metrics.failovers.add(
         FailoverRecord(node.id, node.lastSeen.millisecondsSinceEpoch, _ms));
@@ -938,6 +1037,7 @@ class MeshCoordinator {
         }
       }
     }
+    _pruneGone(now);
     _schedule();
   }
 
@@ -1106,6 +1206,7 @@ class MeshCoordinator {
     }
     _pending.removeWhere((c) => c.id == chunk.id);
     node.completed++;
+    node.addComputeSample(chunk.kind, result.computeMs.toDouble());
     metrics.recordChunk(chunk.id, node.id, assignedAt.millisecondsSinceEpoch,
         now.millisecondsSinceEpoch, result.computeMs, false);
     _emit(ChunkCompleted(chunk.id, node.id, now.difference(assignedAt).inMilliseconds));

@@ -98,12 +98,25 @@ class _TopologyViewState extends ConsumerState<TopologyView>
     super.dispose();
   }
 
+  /// More nodes than this do not fit around the ring legibly; online ones are
+  /// drawn first and the rest are summarised as "+N more".
+  static const maxShown = 12;
+
+  List<NodeView> get _shown {
+    final all = widget.nodes;
+    if (all.length <= maxShown) return all;
+    return [...all.where((n) => n.alive), ...all.where((n) => !n.alive)]
+        .take(maxShown)
+        .toList();
+  }
+
   void _tap(Offset p) {
-    final g = TopoGeometry(_size, widget.nodes.length, demo: widget.demo);
+    final shown = _shown;
+    final g = TopoGeometry(_size, shown.length, demo: widget.demo);
     for (var i = 0; i < g.positions.length; i++) {
       if ((g.positions[i] - p).distance <= g.workerR + 14) {
         HapticFeedback.selectionClick();
-        widget.onTapNode?.call(widget.nodes[i]);
+        widget.onTapNode?.call(shown[i]);
         return;
       }
     }
@@ -119,13 +132,15 @@ class _TopologyViewState extends ConsumerState<TopologyView>
           : '${widget.nodes.length} nodes, $off offline',
       child: LayoutBuilder(builder: (context, c) {
         _size = c.biggest;
-        return GestureDetector(
+        final shown = _shown;
+        final hidden = widget.nodes.length - shown.length;
+        final paint = GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _tap(d.localPosition),
           child: CustomPaint(
             size: c.biggest,
             painter: TopologyPainter(
-              nodes: widget.nodes,
+              nodes: shown,
               bus: bus,
               time: _time,
               demo: widget.demo,
@@ -135,6 +150,21 @@ class _TopologyViewState extends ConsumerState<TopologyView>
             ),
           ),
         );
+        if (hidden <= 0) return paint;
+        return Stack(children: [
+          paint,
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 4,
+            child: IgnorePointer(
+              child: Text('+$hidden more · see Nodes',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600, color: C.ink2)),
+            ),
+          ),
+        ]);
       }),
     );
   }

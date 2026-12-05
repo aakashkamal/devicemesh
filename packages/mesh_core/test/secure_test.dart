@@ -300,13 +300,13 @@ void main() {
     for (var i = 0; i < MeshCoordinator.maxUnauthenticated; i++) {
       idle.add(await WebSocket.connect('ws://127.0.0.1:${coord.port}'));
     }
-    await expectLater(
-        WebSocket.connect('ws://127.0.0.1:${coord.port}'), throwsA(isA<WebSocketException>()));
-    // Slots free up once the 5 s HELLO timeout closes the idle sockets.
-    await Future<void>.delayed(const Duration(seconds: 6));
+    // All slots are held by idle sockets: a real phone still gets in at once
+    // (the oldest idle socket is dropped), it does not wait for the timeout.
+    final sw = Stopwatch()..start();
     final w = mk('late');
     await w.connectInvite(invite);
     await waitFor(() => aliveCount(coord) == 1);
+    expect(sw.elapsed, lessThan(const Duration(seconds: 3)));
     for (final s in idle) {
       await s.close();
     }
