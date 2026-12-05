@@ -256,14 +256,36 @@ class _Stage extends StatelessWidget {
                           style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ]),
                 const SizedBox(height: 14),
-                if (s.starting)
-                  const SkeletonGlass(height: 56, radius: 16)
-                else if (s.labels.isEmpty)
-                  Text(s.running ? 'Quiet right now.' : 'Not listening yet.',
-                      style: T.body14(C.ink2))
-                else
-                  for (final l in s.labels.take(3)) SoundLabelRow(l: l),
-                const Spacer(),
+                // The card is as tall as the camera frame, which is short on
+                // narrow phones with a large system font: show only the label
+                // rows that fit whole (any rounding error is clipped, never
+                // an overflow).
+                Expanded(
+                  child: ClipRect(
+                    child: LayoutBuilder(builder: (context, box) {
+                      if (s.starting) {
+                        return const Align(
+                            alignment: Alignment.topLeft,
+                            child: SkeletonGlass(height: 56, radius: 16));
+                      }
+                      if (s.labels.isEmpty) {
+                        return Text(s.running ? 'Quiet right now.' : 'Not listening yet.',
+                            style: T.body14(C.ink2), maxLines: 3, overflow: TextOverflow.ellipsis);
+                      }
+                      final st = T.label15();
+                      final rowH = MediaQuery.textScalerOf(context).scale(st.fontSize ?? 15) *
+                              (st.height ?? 1.3) +
+                          24;
+                      final n = (box.maxHeight / rowH).floor().clamp(1, 3);
+                      return SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(children: [
+                          for (final l in s.labels.take(n)) SoundLabelRow(l: l),
+                        ]),
+                      );
+                    }),
+                  ),
+                ),
                 if (s.computedBy != null && (s.running || s.labels.isNotEmpty))
                   NodeTag(name: name(s.computedBy!), id: s.computedBy!),
               ]),
