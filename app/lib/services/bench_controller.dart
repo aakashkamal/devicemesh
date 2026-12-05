@@ -338,12 +338,20 @@ class BenchController extends Notifier<BenchViewState> {
     final c = _cc.coordinator;
     if (c == null || state.busy) return;
     final want = state.captureCount;
+    _captureCancelled = false;
     state = state.copyWith(capturing: true, captured: 0, clearError: true);
-    try {
-      final dir = await _docs('bench/dataset');
-      for (final f in dir.listSync()) {
+    // Capture beside the current dataset and swap only when the new one is
+    // good: a capture that fails or is cancelled must not destroy it.
+    final tmp = await _docs('bench/dataset_new');
+    void clearTmp() {
+      for (final f in tmp.listSync()) {
         f.deleteSync();
       }
+    }
+
+    try {
+      clearTmp();
+      final dir = await _docs('bench/dataset');
       final s = _stream = await c.startSensorStream(
           sensorNodeId: nodeId,
           sensor: 'camera',
@@ -364,13 +372,15 @@ class BenchController extends Notifier<BenchViewState> {
         // Encode + write serially, off the UI thread.
         chain = chain.then((_) async {
           final jpg = await compute(nv21ToJpegArgs, <Object>[fr, fw, fh, fr0]);
-          await File('${dir.path}/${_frameName(idx)}').writeAsBytes(jpg);
+          await File('${tmp.path}/${_frameName(idx)}').writeAsBytes(jpg);
           saved++;
           state = state.copyWith(captured: saved);
           if (saved >= want && !done.isCompleted) done.complete();
         });
       });
-      unawaited(s.closed.then((_) {
+      String? endReason;
+      unawaited(s.closed.then((r) {
+        endReason = r;
         if (!done.isCompleted) done.complete();
       }));
       await done.future;
@@ -379,10 +389,29 @@ class BenchController extends Notifier<BenchViewState> {
       await chain;
       _stream = null;
       n = saved;
-      if (n == 0 || w == 0) {
+      final hadDataset = state.dataset != null;
+      if (_captureCancelled || n == 0 || w == 0 || (n < want && hadDataset)) {
+        clearTmp();
+        final why = switch (endReason) {
+          'consent' => 'camera sharing was turned off',
+          'node_dead' => 'the phone went offline',
+          'node_left' => 'the phone left the mesh',
+          _ => 'the camera stopped',
+        };
         state = state.copyWith(
-            capturing: false, error: 'No frames were captured. Check the camera phone.');
+            capturing: false,
+            error: _captureCancelled
+                ? null
+                : n == 0 || w == 0
+                    ? 'No frames were captured: $why.${hadDataset ? ' Kept the previous dataset.' : ''}'
+                    : 'Capture stopped after $n of $want frames: $why. Kept the previous dataset.');
         return;
+      }
+      for (final f in dir.listSync()) {
+        f.deleteSync();
+      }
+      for (final f in tmp.listSync().whereType<File>()) {
+        f.renameSync('${dir.path}/${f.uri.pathSegments.last}');
       }
       final (uw, uh) = uprightSize(w, h, rot);
       final ds = DatasetInfo(
@@ -397,12 +426,21 @@ class BenchController extends Notifier<BenchViewState> {
       await File('${dir.path}/manifest.json').writeAsString(jsonEncode(ds.toJson()));
       state = state.copyWith(capturing: false, dataset: ds, thumbs: const []);
       await _thumbs(ds);
+    } on ConsentDenied {
+      clearTmp();
+      state = state.copyWith(
+          capturing: false, error: 'That phone is not sharing its camera.');
     } catch (e) {
+      clearTmp();
       state = state.copyWith(capturing: false, error: 'Capture failed: $e');
     }
   }
 
+  /// Set by [cancelCapture]: the frames so far are thrown away.
+  bool _captureCancelled = false;
+
   Future<void> cancelCapture() async {
+    _captureCancelled = true;
     await _stream?.stop();
   }
 

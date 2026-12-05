@@ -160,13 +160,15 @@ Future<void> pumpScreen(
   List<Override> overrides = const [],
   PacketBus? bus,
   bool fixedClock = true,
+  double textScale = 1,
+  DeviceProfileState? profile,
 }) async {
   tester.view.physicalSize = size * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      deviceProfileProvider.overrideWith(() => FakeProfile(profileState)),
+      deviceProfileProvider.overrideWith(() => FakeProfile(profile ?? profileState)),
       if (fixedClock) topologyClockProvider.overrideWithValue(kNow),
       if (bus != null) packetBusProvider.overrideWithValue(bus),
       viewfinderBuilderProvider.overrideWithValue((onCode) => Container(
@@ -181,6 +183,7 @@ Future<void> pumpScreen(
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(
             disableAnimations: true,
+            textScaler: TextScaler.linear(textScale),
             padding: const EdgeInsets.only(top: 28, bottom: 0)),
         child: child!,
       ),

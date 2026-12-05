@@ -486,9 +486,12 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Text(v.running ? 'Listening' : 'Not listening', style: T.title18()),
-                const Spacer(),
+                const SizedBox(width: 12),
                 if (v.computedBy != null && v.running)
-                  NodeTag(name: name(v.computedBy!), id: v.computedBy!),
+                  Expanded(
+                      child: Align(
+                          alignment: Alignment.centerRight,
+                          child: NodeTag(name: name(v.computedBy!), id: v.computedBy!))),
               ]),
               const SizedBox(height: 16),
               if (v.starting)

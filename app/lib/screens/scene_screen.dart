@@ -297,6 +297,21 @@ class _HearingPanel extends StatelessWidget {
 
   static String _pct(double v) => '${(v * 100).round()}%';
 
+  /// Two lines for a long sound name when they fit above the bar and
+  /// percentage, else one (small phones with large text).
+  static int _heroLines(BuildContext context, SoundLabel top, BoxConstraints box) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double height(String text, TextStyle style, int lines) => (TextPainter(
+            text: TextSpan(text: text, style: style),
+            textScaler: scaler,
+            maxLines: lines,
+            textDirection: TextDirection.ltr)
+          ..layout(maxWidth: box.maxWidth))
+        .height;
+    final rest = 8 + 6 + 6 + height(_pct(top.score), T.tabular(T.caption(C.ink)), 1);
+    return height(top.label, T.title18(), 2) + rest <= box.maxHeight ? 2 : 1;
+  }
+
   @override
   Widget build(BuildContext context) {
     final top = s.labels.firstOrNull;
@@ -329,9 +344,12 @@ class _HearingPanel extends StatelessWidget {
                               style: T.caption(), textAlign: TextAlign.center),
                         ]),
                       )
-                    : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    : LayoutBuilder(builder: (context, box) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(top.label,
-                            style: T.title18(), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            style: T.title18(),
+                            maxLines: _heroLines(context, top, box),
+                            overflow: TextOverflow.ellipsis),
                         const SizedBox(height: 8),
                         _Bar(value: top.score),
                         const SizedBox(height: 6),
@@ -360,7 +378,7 @@ class _HearingPanel extends StatelessWidget {
                             ]);
                           }),
                         ),
-                      ]),
+                      ])),
           ),
         ),
         if (by != null && (s.running || top != null)) ...[
