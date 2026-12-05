@@ -59,6 +59,33 @@ void main() {
         90);
   });
 
+  test('camera frame rotation on landscape-natural tablets (portrait UI)', () {
+    // Phones: screen rotation 0, unchanged.
+    expect(
+        frameRotation(
+            isIOS: false, sensorOrientation: 270, w: 320, h: 240, front: true),
+        270);
+    // Tablet whose screen is turned 90 from natural: back camera loses it,
+    // the unmirrored front camera gains it.
+    expect(
+        frameRotation(
+            isIOS: false, sensorOrientation: 0, w: 320, h: 240, screenRotation: 90),
+        270);
+    expect(
+        frameRotation(
+            isIOS: false,
+            sensorOrientation: 0,
+            w: 320,
+            h: 240,
+            screenRotation: 90,
+            front: true),
+        90);
+    expect(
+        frameRotation(
+            isIOS: false, sensorOrientation: 90, w: 320, h: 240, screenRotation: 270),
+        180);
+  });
+
   test('rotation maps pixels clockwise', () {
     // 2x1 RGB: [A][B] rotated 90 cw -> 1x2 column [A] over [B].
     final px = Uint8List.fromList([1, 1, 1, 2, 2, 2]);

@@ -8,6 +8,7 @@ import 'package:mesh_core/mesh_core.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../ml/image_utils.dart';
+import '../services/app_background.dart';
 
 /// Camera frames as NV21 (iOS NV12 is converted), throttled to params['fps'].
 /// params['lens'] = 'front' picks the selfie camera; anything else the back one.
@@ -40,6 +41,9 @@ class CameraSource implements SensorSource {
             imageFormatGroup:
                 Platform.isIOS ? ImageFormatGroup.yuv420 : ImageFormatGroup.nv21);
         await c.initialize();
+        // The app is portrait-only, so the screen rotation is fixed for the
+        // whole stream.
+        final screenDeg = Platform.isIOS ? 0 : await displayRotationDegrees();
         // iOS rotates stream frames to the device orientation itself (and
         // still reports sensorOrientation 90), so pin it to portrait to keep
         // frames upright and stable when the phone is tilted.
@@ -72,6 +76,8 @@ class CameraSource implements SensorSource {
             'rotation': frameRotation(
                 isIOS: Platform.isIOS,
                 sensorOrientation: cam.sensorOrientation,
+                screenRotation: screenDeg,
+                front: cam.lensDirection == CameraLensDirection.front,
                 w: w,
                 h: h),
             'format': 'nv21',
@@ -106,16 +112,22 @@ class CameraSource implements SensorSource {
 }
 
 /// Clockwise rotation that makes a stream frame upright in the portrait UI.
-/// Android delivers sensor-native frames, so the sensor angle applies. iOS
-/// delivers frames already rotated to the (locked) capture orientation, so a
-/// portrait frame needs none; a landscape one means the lock did not take.
+/// Android delivers sensor-native frames: the sensor angle is relative to the
+/// device's natural orientation, so the screen's own rotation from natural
+/// ([screenRotation], 90/270 on landscape-natural tablets, 0 on phones) is
+/// taken off for the back camera and added for the (unmirrored) front one.
+/// iOS delivers frames already rotated to the (locked) capture orientation,
+/// so a portrait frame needs none; a landscape one means the lock did not take.
 int frameRotation(
     {required bool isIOS,
     required int sensorOrientation,
     required int w,
-    required int h}) {
-  if (!isIOS) return sensorOrientation;
-  return w > h ? 90 : 0;
+    required int h,
+    int screenRotation = 0,
+    bool front = false}) {
+  if (isIOS) return w > h ? 90 : 0;
+  final r = front ? sensorOrientation + screenRotation : sensorOrientation - screenRotation;
+  return (r % 360 + 360) % 360;
 }
 
 class _Notifier {

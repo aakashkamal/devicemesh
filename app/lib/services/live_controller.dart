@@ -225,7 +225,19 @@ abstract class LiveController extends Notifier<LiveState> {
   }
 }
 
+/// Live boxes below this score are not shown or announced: at the detector's
+/// 0.3 floor, low-resolution live frames produce confident-looking nonsense
+/// ("bird" for a head). The benchmark still counts from 0.3.
+const kLiveMinScore = 0.5;
+
+/// Sound labels below this score are shown in the list but not announced.
+const kSoundAnnounceScore = 0.35;
+
 class VisionController extends LiveController {
+  /// Labels in the previous shown result: an object is announced only when
+  /// it is seen in two results in a row, so one-frame flickers stay quiet.
+  Set<String> _prev = const {};
+
   @override
   String get sensor => 'camera';
   @override
@@ -238,12 +250,16 @@ class VisionController extends LiveController {
     final objs = (r.output['objects'] as List?) ?? const [];
     final det = [
       for (final o in objs.cast<Map>())
-        Detection('${o['label']}', (o['score'] as num).toDouble(),
-            [for (final v in o['box'] as List) (v as num).toDouble()])
+        if ((o['score'] as num) >= kLiveMinScore)
+          Detection('${o['label']}', (o['score'] as num).toDouble(),
+              [for (final v in o['box'] as List) (v as num).toDouble()])
     ];
-    for (final d in det) {
-      announce('v:${d.label}', '${d.label} appeared', r.nodeId);
+    if (r.seq <= 1) _prev = const {}; // a new stream starts fresh
+    final now = {for (final d in det) d.label};
+    for (final l in now) {
+      if (_prev.contains(l)) announce('v:$l', '$l appeared', r.nodeId);
     }
+    _prev = now;
     LiveState patch(LiveState s) => s.copyWith(detections: det, computedBy: r.nodeId);
     final w = (r.output['w'] as num?)?.toInt(), h = (r.output['h'] as num?)?.toInt();
     if (w != null && h != null) {
@@ -269,7 +285,9 @@ class SoundController extends LiveController {
         SoundLabel('${o['label']}', (o['score'] as num).toDouble())
     ];
     state = state.copyWith(labels: ls, computedBy: r.nodeId);
-    if (ls.isNotEmpty) announce('s:${ls.first.label}', ls.first.label, r.nodeId);
+    if (ls.isNotEmpty && ls.first.score >= kSoundAnnounceScore) {
+      announce('s:${ls.first.label}', ls.first.label, r.nodeId);
+    }
   }
 }
 

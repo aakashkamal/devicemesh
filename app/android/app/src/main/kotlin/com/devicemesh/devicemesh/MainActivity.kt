@@ -29,6 +29,14 @@ class MainActivity : FlutterActivity() {
                         MeshService.stop(this)
                         result.success(null)
                     }
+                    // Degrees the screen is turned from the device's natural
+                    // orientation. 0 on phones; 90/270 on tablets whose
+                    // natural orientation is landscape (the app is portrait).
+                    "displayRotation" -> {
+                        @Suppress("DEPRECATION")
+                        val d = if (android.os.Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+                        result.success((d?.rotation ?: 0) * 90)
+                    }
                     else -> result.notImplemented()
                 }
             }

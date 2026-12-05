@@ -51,8 +51,15 @@ class NodePicker extends StatelessWidget {
   final ValueChanged<String> onSelect;
   final bool locked;
 
+  bool _usable(NodeView n) => sensor == 'camera'
+      ? n.caps.hasCamera && n.consent.camera
+      : n.caps.hasMic && n.consent.mic;
+
   @override
   Widget build(BuildContext context) {
+    // Phones that can provide the sensor first, so the selected one is never
+    // pushed off-screen behind phones that cannot.
+    final nodes = [...this.nodes.where(_usable), ...this.nodes.where((n) => !_usable(n))];
     return SizedBox(
       height: 48,
       child: ListView.separated(
@@ -378,7 +385,8 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
                   message:
                       'No phone is allowed to compute, so nothing will be analysed. Turn on Compute on a phone, or “This phone also computes” in Settings.'),
             ),
-          if (v.stopReason != null && !v.running)
+          // Only a stream that ended by itself says why; Stop is not an error.
+          if (v.stopReason != null && v.stopReason != 'stopped' && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),
               child: ErrorState(message: stopText(v.stopReason, 'camera')),
@@ -500,7 +508,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
                   message:
                       'No phone is allowed to compute, so nothing will be analysed. Turn on Compute on a phone, or “This phone also computes” in Settings.'),
             ),
-          if (v.stopReason != null && !v.running)
+          if (v.stopReason != null && v.stopReason != 'stopped' && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),
               child: ErrorState(message: stopText(v.stopReason, 'mic')),

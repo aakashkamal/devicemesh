@@ -79,7 +79,7 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
               onTap: () => showEventLogSheet(context, scene: true)),
         ]),
         const SizedBox(height: 4),
-        Text('Camera on one phone, microphone on another, one app.', style: T.caption()),
+        Text('Camera on one phone, mic on another, one app.', style: T.caption()),
         const SizedBox(height: Sp.s16),
         if (remote.isEmpty)
           const Entrance(
@@ -252,14 +252,14 @@ class _Stage extends StatelessWidget {
                   const Icon(LucideIcons.mic, size: 16, color: C.ink),
                   const SizedBox(width: 6),
                   Expanded(
-                      child: Text(s.running ? 'Hearing' : 'Not listening',
+                      child: Text('Hearing',
                           style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
                 ]),
                 const SizedBox(height: 14),
                 if (s.starting)
                   const SkeletonGlass(height: 56, radius: 16)
                 else if (s.labels.isEmpty)
-                  Text(s.running ? 'Quiet right now.' : 'Sounds show up here.',
+                  Text(s.running ? 'Quiet right now.' : 'Not listening yet.',
                       style: T.body14(C.ink2))
                 else
                   for (final l in s.labels.take(3)) SoundLabelRow(l: l),

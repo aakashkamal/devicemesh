@@ -15,6 +15,19 @@ Future<void> moveAppToBackground() async {
   }
 }
 
+/// Degrees the screen is turned from the device's natural orientation
+/// (Android; 0 elsewhere or on failure). Needed to make camera frames
+/// upright on devices whose natural orientation is landscape (tablets).
+Future<int> displayRotationDegrees() async {
+  try {
+    return await _channel.invokeMethod<int>('displayRotation') ?? 0;
+  } on PlatformException {
+    return 0;
+  } on MissingPluginException {
+    return 0;
+  }
+}
+
 bool _askedNotifications = false;
 
 /// Starts the Android foreground service that keeps this phone reachable
