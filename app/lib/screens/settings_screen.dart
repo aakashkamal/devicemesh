@@ -10,6 +10,10 @@ import '../theme/typography.dart';
 import '../ui/ui.dart';
 import 'sheets.dart';
 
+
+/// Keep in step with `version:` in pubspec.yaml.
+const kAppVersion = '1.0.0';
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -117,7 +121,7 @@ class SettingsScreen extends ConsumerWidget {
         _Group(index: 3, children: [_Metrics(ref: ref)]),
         const SizedBox(height: Sp.s12),
         _Group(index: 4, children: [
-          const _Row(label: 'DeviceMesh', value: 'Version 0.1.0'),
+          const _Row(label: 'DeviceMesh', value: 'Version $kAppVersion'),
           const _Row(label: 'About', value: 'Built with Flutter, mesh_core'),
         ]),
       ],

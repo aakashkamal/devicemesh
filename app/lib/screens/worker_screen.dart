@@ -85,7 +85,9 @@ class WorkerScreen extends ConsumerWidget {
           _ => s.consent.copyWith(compute: v),
         });
 
-    Widget tile(int i, IconData icon, String t, String k, bool on) => Expanded(
+    // Short titles: the compact tile shrinks a title that does not fit, and
+    // "Microphone" came out smaller than its neighbours on narrow phones.
+    Widget tile(int i, IconData icon, String t, String full, String k, bool on) => Expanded(
           child: MeshTile(
             index: i,
             compact: true,
@@ -93,7 +95,7 @@ class WorkerScreen extends ConsumerWidget {
             title: t,
             dim: !on,
             control: MeshToggle(
-                value: on, label: '$t sharing', onChanged: (v) => consent(k, v)),
+                value: on, label: '$full sharing', onChanged: (v) => consent(k, v)),
           ),
         );
 
@@ -176,11 +178,11 @@ class WorkerScreen extends ConsumerWidget {
             const SizedBox(height: Sp.s12),
           ],
           Row(children: [
-            tile(0, LucideIcons.camera, 'Camera', 'camera', s.consent.camera),
+            tile(0, LucideIcons.camera, 'Camera', 'Camera', 'camera', s.consent.camera),
             const SizedBox(width: Sp.s12),
-            tile(1, LucideIcons.mic, 'Microphone', 'mic', s.consent.mic),
+            tile(1, LucideIcons.mic, 'Mic', 'Microphone', 'mic', s.consent.mic),
             const SizedBox(width: Sp.s12),
-            tile(2, LucideIcons.cpu, 'Compute', 'compute', s.consent.compute),
+            tile(2, LucideIcons.cpu, 'Compute', 'Compute', 'compute', s.consent.compute),
           ]),
           if (s.message != null) ...[
             const SizedBox(height: Sp.s8),

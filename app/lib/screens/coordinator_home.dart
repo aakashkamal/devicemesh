@@ -135,47 +135,8 @@ class CoordinatorHome extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: Sp.s12),
-        _grid(context, [
-          MeshTile(
-            index: 2,
-            accent: live > 0,
-            icon: LucideIcons.smartphone,
-            title: 'Nodes',
-            caption: '$live online · ${s.offline} offline',
-            control: Icon(LucideIcons.arrowUpRight,
-                size: 20, color: live > 0 ? C.accentInk : C.ink),
-            onTap: () => showNodesSheet(context, s.nodes),
-          ),
-          MeshTile(
-            index: 3,
-            icon: LucideIcons.camera,
-            title: 'Vision',
-            caption: 'Detect objects together',
-            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
-            onTap: onVision,
-          ),
-          MeshTile(
-            index: 4,
-            icon: LucideIcons.mic,
-            title: 'Sound',
-            caption: 'Listen together',
-            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
-            onTap: onSound,
-          ),
-          MeshTile(
-            index: 5,
-            icon: LucideIcons.lock,
-            title: 'Security',
-            caption: s.secure
-                ? '${s.encryption ? 'Paired · encrypted' : 'Paired · Encryption off'}${s.rejected > 0 ? ' · ${s.rejected} rejected' : ''}'
-                : 'Open',
-            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
-            onTap: () => showSecuritySheet(context),
-          ),
-        ]),
-        const SizedBox(height: Sp.s12),
         Entrance(
-          index: 6,
+          index: 2,
           child: Pressable(
             onTap: onScene,
             semanticLabel: 'Open Mesh Scene',
@@ -193,7 +154,7 @@ class CoordinatorHome extends ConsumerWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text('Mesh Scene', style: T.title18()),
                     const SizedBox(height: 2),
-                    Text('Camera on one phone, mic on another, one app',
+                    Text('Camera on one phone, mic on another',
                         style: T.caption(), maxLines: 2, overflow: TextOverflow.ellipsis),
                   ]),
                 ),
@@ -203,6 +164,45 @@ class CoordinatorHome extends ConsumerWidget {
             ),
           ),
         ),
+        const SizedBox(height: Sp.s12),
+        _grid(context, [
+          MeshTile(
+            index: 3,
+            accent: live > 0,
+            icon: LucideIcons.smartphone,
+            title: 'Nodes',
+            caption: '$live online · ${s.offline} offline',
+            control: Icon(LucideIcons.arrowUpRight,
+                size: 20, color: live > 0 ? C.accentInk : C.ink),
+            onTap: () => showNodesSheet(context, s.nodes),
+          ),
+          MeshTile(
+            index: 4,
+            icon: LucideIcons.camera,
+            title: 'Vision',
+            caption: 'Detect objects together',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: onVision,
+          ),
+          MeshTile(
+            index: 5,
+            icon: LucideIcons.mic,
+            title: 'Sound',
+            caption: 'Listen together',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: onSound,
+          ),
+          MeshTile(
+            index: 6,
+            icon: LucideIcons.lock,
+            title: 'Security',
+            caption: s.secure
+                ? '${s.encryption ? 'Paired · encrypted' : 'Paired · Encryption off'}${s.rejected > 0 ? ' · ${s.rejected} rejected' : ''}'
+                : 'Open',
+            control: const Icon(LucideIcons.arrowUpRight, size: 20, color: C.ink),
+            onTap: () => showSecuritySheet(context),
+          ),
+        ]),
       ],
     );
   }

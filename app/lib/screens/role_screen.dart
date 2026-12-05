@@ -25,13 +25,18 @@ class RoleScreen extends ConsumerWidget {
         child: Column(children: [
           Row(children: [
             Text('DM', style: T.display32()),
-            const Spacer(),
-            Flexible(
-              child: PillChip(
-                label: p.name,
-                trailingIcon: LucideIcons.pencil,
-                semanticLabel: 'Device name ${p.name}. Rename',
-                onTap: () => showRenameSheet(context, ref, p.name),
+            const SizedBox(width: 16),
+            // Expanded + Align, not Spacer + Flexible: those split the row in
+            // half and left the chip floating mid-screen.
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: PillChip(
+                  label: p.name,
+                  trailingIcon: LucideIcons.pencil,
+                  semanticLabel: 'Device name ${p.name}. Rename',
+                  onTap: () => showRenameSheet(context, ref, p.name),
+                ),
               ),
             ),
           ]),
