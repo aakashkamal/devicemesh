@@ -10,7 +10,7 @@ Devices (all three compute):
 The Mac records all three screens at the same time over USB (`scrcpy --record`) and the camera (`ffmpeg`), so all
 four recordings share one clock. Tap a phone screen firmly once at the start of each take (sync mark). Final
 layout: left half the three screen recordings (OnePlus large, tablet and M13 beside it), right half the camera.
-Record the voice-over afterwards over the edit. Each row names the SNH-AD-04 requirement it proves; use it as
+Record the voice-over afterwards over the edit. Step-by-step operator steps per take: [recording_runbook.md](recording_runbook.md); `tools/record_demo.sh start <take>` / `stop` records all four sources. Each row names the SNH-AD-04 requirement it proves; use it as
 the lower-third caption.
 
 | Time | On screen / on the desk | Say | Proves |
@@ -24,7 +24,7 @@ the lower-third caption.
 | (in 1:30-2:30) | Arm **Sentry** (Voice). Lean out of view, then come back into view and speak: the two condition pills light up and the "Person + Speech" alert slides in with your snapshot | "And because the mesh fuses senses across devices, it can act on them: when the tablet sees a person and the M13 hears a voice, Sentry raises one alert. No cloud, nothing recorded." | Result aggregation across devices, privacy |
 | 2:30-2:55 | Still in Scene: turn the M13's Wi-Fi off for ~10 s, then back on. A drops it; it rejoins by itself | "The M13 loses Wi-Fi. The mesh notices within seconds and keeps going; the M13 knows it is the one offline, so it does not start a rival mesh, and it comes back by itself." | Intermittent connectivity |
 | 2:55-3:05 | A: *Stop scene*, both streams end | "Stop ends the camera and the mic together." | |
-| 3:05-3:40 | A: Bench. Run on all three (100 frames, ~5 s). Run again with *Kill test* on and force-stop the tablet mid-run: "0 lost", "detected in 3 s, recovered in 0.2 s". Scaling bars | "Batch work: 100 frames split over three devices, about 22 frames a second, faster than any one alone. Kill one mid-run: its frames move and nothing is lost." | Workload distribution, device failure, workload migration, result aggregation |
+| 3:05-3:40 | A: Bench. Run on all three (100 frames, ~5 s). Run again with *Kill test* on and turn on airplane mode on the phone the app names, mid-run: "0 lost", "detected in 3 s, recovered in 0.2 s". Scaling bars | "Batch work: 100 frames split over three devices, about 22 frames a second, faster than any one alone. Kill one mid-run: its frames move and nothing is lost." | Workload distribution, device failure, workload migration, result aggregation |
 | 3:40-4:15 | Force-stop the app on A (the coordinator). Within ~3 s the M13 shows "Coordinating" and the tablet's header names it; reopen A, *Start a mesh*, it joins the M13 by itself | "Even the coordinator can die: another device takes over in about two and a half seconds, and the old one rejoins when it comes back." | Device failure (coordinator) |
 | 4:15-4:40 | README results table or closing slide: 12.7 + 6.8 + 3.8 fps alone → 21.8 fps together; 0 lost; encryption cost ~0 | "Measured on these three devices: 94 % of the sum of each alone, with zero lost work. DeviceMesh: phones that cooperatively become one computer." | Impact |
 
