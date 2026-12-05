@@ -119,6 +119,10 @@ abstract class LiveController extends Notifier<LiveState> {
   bool _converting = false;
   int _lastSeq = -1;
 
+  /// Bumped whenever a stream starts or ends, so a frame still being decoded
+  /// for an ended stream is dropped instead of reappearing on screen.
+  int _gen = 0;
+
   /// Sensor params of the current stream, to restart it on another phone.
   Map<String, dynamic> _extra = const {};
 
@@ -140,6 +144,7 @@ abstract class LiveController extends Notifier<LiveState> {
     if (c == null || state.running || state.starting) return;
     state = LiveState(starting: true, nodeId: nodeId);
     _extra = extra;
+    _gen++;
     try {
       final s = _s = await c.startSensorStream(
           sensorNodeId: nodeId,
@@ -156,6 +161,7 @@ abstract class LiveController extends Notifier<LiveState> {
         _tick?.cancel();
         _sub?.cancel();
         _s = null;
+        _gen++;
         if (_sensorGone.contains(reason)) {
           _sensorWentAway(nodeId, reason);
           return;
@@ -261,10 +267,15 @@ abstract class LiveController extends Notifier<LiveState> {
     }
     if (_converting) return;
     _converting = true;
+    final gen = _gen;
     try {
       final (uw, uh) = uprightSize(w, h, rot);
       final rgba = await compute(_nv21ToRgbaArgs, <Object>[d, w, h, rot]);
       final im = await _decode(rgba, uw, uh);
+      if (gen != _gen) {
+        im.dispose();
+        return;
+      }
       final old = state.frame;
       final next = state.copyWith(frame: im);
       state = patch == null ? next : patch(next);

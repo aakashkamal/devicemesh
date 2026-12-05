@@ -488,7 +488,9 @@ class _TimelineRow extends StatelessWidget {
             Row(children: [
               Expanded(
                   child: Text(e.what ?? e.text,
-                      style: T.label15(), maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      style: T.label15(),
+                      maxLines: move ? 2 : 1,
+                      overflow: TextOverflow.ellipsis)),
               const SizedBox(width: 8),
               Text(hhmmss(e.at), style: T.tabular(T.caption())),
             ]),

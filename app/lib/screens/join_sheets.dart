@@ -14,11 +14,13 @@ class _Field extends StatelessWidget {
       required this.hint,
       this.keyboard,
       this.formatters,
+      this.onChanged,
       this.mono = false});
   final String label, hint;
   final TextEditingController controller;
   final TextInputType? keyboard;
   final List<TextInputFormatter>? formatters;
+  final ValueChanged<String>? onChanged;
   final bool mono;
 
   @override
@@ -36,6 +38,7 @@ class _Field extends StatelessWidget {
             controller: controller,
             keyboardType: keyboard,
             inputFormatters: formatters,
+            onChanged: onChanged,
             style: mono ? T.tabular(T.label15()) : T.body15(),
             cursorColor: C.ink,
             autocorrect: false,
@@ -122,7 +125,9 @@ void showCodeSheet(BuildContext context, MeshTarget t,
             controller: code,
             hint: 'XXXX-XXXX-XXXX-XXXX',
             mono: true,
-            formatters: [_UpperCase()]),
+            formatters: [_UpperCase()],
+            // A message about the old text is wrong once it changes.
+            onChanged: (_) => err == null ? null : set(() => err = null)),
         if (err != null) ...[
           const SizedBox(height: 8),
           Text(err!, style: T.caption(C.bad)),
@@ -206,7 +211,9 @@ void showManualSheet(BuildContext context, List<MeshTarget> known,
             controller: code,
             hint: 'XXXX-XXXX-XXXX-XXXX',
             mono: true,
-            formatters: [_UpperCase()]),
+            formatters: [_UpperCase()],
+            // A message about the old text is wrong once it changes.
+            onChanged: (_) => err == null ? null : set(() => err = null)),
         if (err != null) ...[
           const SizedBox(height: 8),
           Text(err!, style: T.caption(C.bad)),
