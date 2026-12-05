@@ -185,7 +185,13 @@ abstract class LiveController extends Notifier<LiveState> {
   }
 
   Future<void> stop() async {
-    await _s?.stop();
+    final s = _s;
+    if (s == null) {
+      // Already ended by itself: Stop acknowledges why, so stop showing it.
+      state = state.copyWith(clearReason: true);
+      return;
+    }
+    await s.stop();
   }
 
   /// The phone providing the sensor stopped sharing it, went offline or left.

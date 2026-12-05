@@ -12,7 +12,7 @@ A drawer of old phones holds a lot of idle compute, sensors and radios, but each
 
 - **Mesh Vision (live demo).** One phone is the *coordinator*. A worker's camera streams frames to it; the coordinator spreads the frames over all consenting phones, each runs an on-device TFLite object detector (EfficientDet-Lite0), and the boxes come back, labelled with the phone that computed them.
 - **Sound.** The same pipeline for microphone audio, classified with YAMNet (521 AudioSet classes).
-- **Mesh Scene.** One application over several phones at once: the camera of one phone and the microphone of another stream together, every consenting phone computes, and one fused timeline shows what was seen and heard, which phone sensed it and which phone computed it.
+- **Mesh Scene.** One application over several phones at once: the camera of one phone and the microphone of another stream together, every consenting phone computes, and one fused timeline shows what was seen and heard, which phone sensed it and which phone computed it. If the phone giving the camera or mic stops sharing it, goes offline or leaves, the stream moves to another phone that shares that sensor, and the timeline says so.
 - **Sentry.** A rule over two devices' senses at once: when one device's camera sees a person *and* another device's microphone hears a voice (or a loud noise: alarm, glass, bang, knock, clap) within 5 s, the mesh raises one alert with the camera snapshot (kept in memory only) and logs which devices sensed and computed it. One event, one alert. Spare phones become a no-cloud room monitor.
 - **Distributed batch benchmark.** A recorded set of frames is split into chunks and run across the mesh; the app reports wall time, throughput, per-node share, retries and exports a CSV. You can kill a phone mid-run and see the job still finish with 0 lost chunks.
 
@@ -170,10 +170,11 @@ All three together reach 21.8 fps, 94 % of the sum of what each does alone (12.7
 | 40-connection unpaired flood from a laptop | 4 accepted (per-host cap), 36 refused, none open after 6 s; the tablet rejoined during the flood |
 | 30 laptop-simulated workers joining the M13 (slowest phone) as coordinator | 12 joined in the first 5 s burst, 0 disconnects over 30 s, RTT 54-100 ms |
 | Live Vision, tablet camera (front or back) | ~7 fps, p95 209-230 ms; Mesh Scene ran 2 min with camera (tablet) and mic (M13) live and one timeline |
+| Sensor failover in Mesh Scene | camera sharing off on the OnePlus: camera moved to the tablet in ~1 s (front lens kept); tablet app killed while giving camera and mic: both moved to the OnePlus once it was declared offline; no phone left sharing: picture cleared, "Camera stopped by owner" |
 
 **Earlier two-phone session (same day, before the fixes below):** M13 alone 3.8 fps, OnePlus alone 10.3 fps, both 14.0 fps (99 % of the sum); encryption off vs on 7.08 s vs 7.08 s (no measurable cost); 10-minute live soak at 6-6.5 fps, 0 dropped, flat memory; wrong or rotated join code rejected in ~30 ms; 30 simulated workers: 23 joined the OnePlus in one burst and stayed 60 s.
 
-These sessions found the bugs fixed in this release, among them: a worker that lost its own Wi-Fi could take over and split the mesh; Rejoin failed after a takeover; workers named the dead coordinator after a takeover; live latency was negative because phone clocks differ by ~0.4 s; low-confidence detections ("bird" for a head) cluttered the live view; the sound list next to the camera was cut off on small phones with large fonts. See "Failure handling" for how failures are handled now.
+These sessions found the bugs fixed in this release, among them: a worker that lost its own Wi-Fi could take over and split the mesh; Rejoin failed after a takeover; workers named the dead coordinator after a takeover; live latency was negative because phone clocks differ by ~0.4 s; low-confidence detections ("bird" for a head) cluttered the live view; the sound list next to the camera was cut off on small phones with large fonts; a camera whose owner stopped sharing froze on its last picture instead of moving to another phone. See "Failure handling" for how failures are handled now.
 
 ### Simulator (laptop processes, NOT phones)
 

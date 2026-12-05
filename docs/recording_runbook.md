@@ -76,9 +76,9 @@ Claude checks: all three on the role screen, Wi-Fi name, recorder ready.
 
 ## Take 04-consent: sharing switches (~25 s)
 1. Sync tap on A.
-2. B (tablet): turn **Camera** on. *Wait for* "Sharing camera". Hold 2 s.
-3. C (M13): turn **Mic** on. Hold 2 s.
-4. A: Nodes > Galaxy Tab A8: "Allowed to use" now includes Camera. Hold 3 s. Close.
+2. B (tablet): turn **Camera** on. *Wait for* "Sharing camera". Hold 2 s. Then turn **Mic** on too (backup).
+3. C (M13): turn **Mic** on. Hold 2 s. Then turn **Camera** on too (backup).
+4. A: Nodes > Galaxy Tab A8: "Allowed to use" now includes Camera and Microphone. Hold 3 s. Close.
 
 ## Take 05-vision: Mesh Vision (~60 s)
 1. Sync tap on A.
@@ -110,11 +110,16 @@ Claude checks: all three on the role screen, Wi-Fi name, recorder ready.
 7. A: tap **Loud noise**. Lean out of view, silent, **15 s**.
 8. Lean back into view and clap twice, loudly, near the M13. *Wait for* "Person + Clapping". Hold 4 s.
 9. Scroll to the **timeline**: the Sentry rows sit between the camera and mic events. Hold 3 s.
-10. C (M13): swipe down the quick settings and turn **Wi-Fi off**. Hold 10 s: A marks the M13 offline, the M13
-    says it is offline and not taking over.
-11. C: turn **Wi-Fi on**. *Wait for* the M13 back on A (a few seconds; check it rejoined JioFiber, not the hotspot).
-    Hold 3 s.
-12. A: scroll up, tap **Stop scene**. Both streams end. Hold 2 s.
+10. B (tablet): turn **Camera** off. *Wait for* (1–2 s) A's camera chip to switch to **Galaxy M13** and the
+    timeline row "Camera moved to Galaxy M13 · Galaxy Tab A8 stopped sharing". Hold 4 s.
+    B: turn **Camera** on again.
+11. C (M13): swipe down the quick settings and turn **Wi-Fi off**. Hold 10 s: A marks the M13 offline, and
+    because the M13 was giving both the camera and the mic, **both move to the tablet** ("Camera moved to
+    Galaxy Tab A8 · Galaxy M13 went offline", "Mic moved to Galaxy Tab A8"). The M13 says it is offline and
+    not taking over.
+12. C: turn **Wi-Fi on**. *Wait for* the M13 back on A (a few seconds; check it rejoined JioFiber, not the hotspot).
+    The streams stay on the tablet. Hold 3 s.
+13. A: scroll up, tap **Stop scene**. Both streams end. Hold 2 s.
 
 ## Take 08-bench: batch work, kill test, scaling (~90 s)
 1. Sync tap on A.

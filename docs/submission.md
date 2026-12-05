@@ -32,7 +32,8 @@ one QR code (or Nearby discovery plus a code) and then behave like one computer:
   phone that computed it.
 - **Mesh Scene, one app across phones:** one phone's camera and another phone's microphone stream at the same
   time, every consenting phone computes, and one fused timeline shows what was seen and heard, which phone
-  sensed it and which phone computed it. Sentry turns it into a no-cloud room monitor: when one device's camera
+  sensed it and which phone computed it. If the camera or mic phone stops sharing or drops out, the stream moves
+  to another phone that shares that sensor. Sentry turns it into a no-cloud room monitor: when one device's camera
   sees a person and another device's microphone hears a voice or a loud noise, the mesh raises one alert with a
   snapshot, kept in memory only.
 - **Failure handling and migration:** 1 s heartbeats; a silent phone is declared dead in 3 s and its work
