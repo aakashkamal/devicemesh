@@ -124,6 +124,11 @@ class SentryEngine {
   SentryHit? _seen, _heard;
   DateTime? _lastAlert;
 
+  /// One event, one alert: after an alert the rule waits until the event has
+  /// ended (either half absent for longer than [window]) before it can fire
+  /// again, so a long conversation raises one alert, not one every cooldown.
+  bool _ready = true;
+
   DateTime get now => _now();
 
   /// The camera half, if it happened within the window.
@@ -139,6 +144,7 @@ class SentryEngine {
   SentryAlert? onVision(Iterable<String> labels, String sensorName, String computedName) {
     final l = labels.where(preset.see.contains).firstOrNull;
     if (l == null) return null;
+    _noteGap();
     _seen = SentryHit(_now(), l, sensorName, computedName);
     return _check();
   }
@@ -147,17 +153,24 @@ class SentryEngine {
   SentryAlert? onSound(Iterable<String> labels, String sensorName, String computedName) {
     final l = labels.where(preset.hear.contains).firstOrNull;
     if (l == null) return null;
+    _noteGap();
     _heard = SentryHit(_now(), l, sensorName, computedName);
     return _check();
   }
 
+  /// Before a new hit: if either half had lapsed, the previous event is over.
+  void _noteGap() {
+    if (seen == null || heard == null) _ready = true;
+  }
+
   SentryAlert? _check() {
     final s = seen, h = heard;
-    if (s == null || h == null) return null;
+    if (s == null || h == null || !_ready) return null;
     final t = _now();
     final last = _lastAlert;
     if (last != null && t.difference(last) < cooldown) return null;
     _lastAlert = t;
+    _ready = false;
     return SentryAlert(t, s, h);
   }
 
@@ -165,6 +178,7 @@ class SentryEngine {
   void reset() {
     _seen = _heard = null;
     _lastAlert = null;
+    _ready = true;
   }
 }
 

@@ -297,7 +297,8 @@ class SoundController extends LiveController {
         SoundLabel('${o['label']}', (o['score'] as num).toDouble())
     ];
     state = state.copyWith(labels: ls, computedBy: r.nodeId);
-    if (ls.isNotEmpty && ls.first.score >= kSoundAnnounceScore) {
+    // "Silence" is the absence of an event, not one: never announced.
+    if (ls.isNotEmpty && ls.first.score >= kSoundAnnounceScore && ls.first.label != 'Silence') {
       announce('s:${ls.first.label}', ls.first.label, r.nodeId);
     }
     if (kSentryEnabled) {

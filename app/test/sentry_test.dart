@@ -47,13 +47,28 @@ void main() {
     expect(e.heard, isNull);
   });
 
-  test('one alert per event: cooldown, then fires again', () {
+  test('one alert per event: a long conversation alerts once', () {
     final e = engine();
     e.onVision(['person'], 'cam', 'a');
     expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
-    wait(1000);
-    expect(e.onSound(['Speech'], 'mic', 'b'), isNull, reason: 'still cooling down');
-    wait(12000);
+    // Talking on in view for 40 s: frames and sound windows keep coming.
+    for (var i = 0; i < 40; i++) {
+      wait(1000);
+      expect(e.onVision(['person'], 'cam', 'a'), isNull);
+      expect(e.onSound(['Speech'], 'mic', 'b'), isNull, reason: 'same event at ${i + 1} s');
+    }
+  });
+
+  test('a new event after a gap alerts again (cooldown still applies)', () {
+    final e = engine();
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
+    wait(6000); // silence longer than the window: the event ended
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Yell'], 'mic', 'b'), isNull, reason: 'within the 12 s cooldown');
+    wait(7000);
+    e.onVision(['person'], 'cam', 'a');
+    wait(6000);
     e.onVision(['person'], 'cam', 'a');
     expect(e.onSound(['Yell'], 'mic', 'b')?.title, 'Person + Yell');
   });
