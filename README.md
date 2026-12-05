@@ -13,6 +13,7 @@ A drawer of old phones holds a lot of idle compute, sensors and radios, but each
 - **Mesh Vision (live demo).** One phone is the *coordinator*. A worker's camera streams frames to it; the coordinator spreads the frames over all consenting phones, each runs an on-device TFLite object detector (EfficientDet-Lite0), and the boxes come back, labelled with the phone that computed them.
 - **Sound.** The same pipeline for microphone audio, classified with YAMNet (521 AudioSet classes).
 - **Mesh Scene.** One application over several phones at once: the camera of one phone and the microphone of another stream together, every consenting phone computes, and one fused timeline shows what was seen and heard, which phone sensed it and which phone computed it.
+- **Sentry.** A rule over two devices' senses at once: when one device's camera sees a person *and* another device's microphone hears a voice (or a loud noise: alarm, glass, bang, knock, clap) within 5 s, the mesh raises one alert with the camera snapshot (kept in memory only) and logs which devices sensed and computed it. One event, one alert. Spare phones become a no-cloud room monitor.
 - **Distributed batch benchmark.** A recorded set of frames is split into chunks and run across the mesh; the app reports wall time, throughput, per-node share, retries and exports a CSV. You can kill a phone mid-run and see the job still finish with 0 lost chunks.
 
 ## SNH-AD-04 requirements map

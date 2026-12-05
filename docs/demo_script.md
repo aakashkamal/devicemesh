@@ -21,6 +21,7 @@ the lower-third caption.
 | 1:00-1:15 | A: Nodes sheet, tap the tablet: cores, benchmark score, battery, camera, mic, models | "When a device joins it tells the coordinator what it can do: cores, speed, battery, sensors, which AI models it has." | Capability negotiation |
 | 1:15-1:30 | B: Camera sharing on. C: Mic sharing on | "Each owner decides what is shared. Camera, mic and compute are separate switches, enforced on both ends." | Privacy |
 | 1:30-2:30 | A: Mesh tab, **Mesh Scene**. Camera from the tablet, *Front camera*, microphone from the M13, *Start scene*. You face the tablet and talk near the M13. Boxes ("person"), "Hearing: Speech", the timeline filling with "Tab A8 camera → computed on OnePlus Nord" and "Galaxy M13 mic · computed there" | "This is one application running on three devices: the tablet's camera, the M13's microphone, and the processors of the mesh. Every event says which device sensed it and which device computed it." | Distributed execution, task partitioning, sensing mesh |
+| (in 1:30-2:30) | Arm **Sentry** (Voice). Lean out of view, then come back into view and speak: the two condition pills light up and the "Person + Speech" alert slides in with your snapshot | "And because the mesh fuses senses across devices, it can act on them: when the tablet sees a person and the M13 hears a voice, Sentry raises one alert. No cloud, nothing recorded." | Result aggregation across devices, privacy |
 | 2:30-2:55 | Still in Scene: turn the M13's Wi-Fi off for ~10 s, then back on. A drops it; it rejoins by itself | "The M13 loses Wi-Fi. The mesh notices within seconds and keeps going; the M13 knows it is the one offline, so it does not start a rival mesh, and it comes back by itself." | Intermittent connectivity |
 | 2:55-3:05 | A: *Stop scene*, both streams end | "Stop ends the camera and the mic together." | |
 | 3:05-3:40 | A: Bench. Run on all three (100 frames, ~5 s). Run again with *Kill test* on and force-stop the tablet mid-run: "0 lost", "detected in 3 s, recovered in 0.2 s". Scaling bars | "Batch work: 100 frames split over three devices, about 22 frames a second, faster than any one alone. Kill one mid-run: its frames move and nothing is lost." | Workload distribution, device failure, workload migration, result aggregation |
@@ -38,7 +39,8 @@ all three visibly share the work.
 - [ ] Camera and mic permissions granted beforehand; notification permission allowed.
 - [ ] After any app restart, turn Camera sharing (tablet) and Mic sharing (M13) on again: they default to off.
 - [ ] Bench dataset captured beforehand (Bench tab, 100 frames from the tablet's back camera on a lively scene).
-- [ ] Tablet propped up, front camera facing you; Center Stage off on the Mac camera.
+- [ ] Tablet propped up, front camera facing you, about 1 m away so your head, shoulders and upper body are in frame: a face filling the frame is often detected as "cat" or "dog" by the small detector. Center Stage off on the Mac camera.
+- [ ] Sentry: for each alert, start out of view and silent for 10 s+, then come into view and talk (one event, one alert).
 - [ ] "Reset mesh" on A once, so no devices from earlier sessions are listed.
 - [ ] One full rehearsal; keep the takes short, cut between sections.
 - [ ] Upload unlisted to YouTube or to Google Drive ("anyone with the link can view") and test the link in a private window.
