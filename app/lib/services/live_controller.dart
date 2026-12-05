@@ -25,13 +25,14 @@ class SoundLabel {
   final double score;
 }
 
-/// The phone to take over [sensor] ('camera' or 'mic') from [without]: alive,
+/// The phone to take over [sensor] ('camera' or 'mic') from [without]: a worker, alive,
 /// has the sensor and shares it; one that is not [avoid] (the other stream's
 /// phone in a scene) if there is one.
 NodeView? pickSensorPhone(List<NodeView> nodes, String sensor,
     {required String without, String? avoid}) {
   bool ok(NodeView n) =>
       n.id != without &&
+      !n.isLocal && // the pickers never offer the coordinator's own sensors
       n.alive &&
       (sensor == 'camera'
           ? n.caps.hasCamera && n.consent.camera

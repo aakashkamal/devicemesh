@@ -8,13 +8,15 @@ NodeView phone(String id,
         bool mic = true,
         bool shareCam = true,
         bool shareMic = true,
-        NodeLive status = NodeLive.alive}) =>
+        NodeLive status = NodeLive.alive,
+        bool local = false}) =>
     NodeView(
       id: id,
       name: id,
       caps: Capabilities(cpuCores: 8, benchScore: 10, hasCamera: cam, hasMic: mic),
       consent: Consent(compute: true, camera: shareCam, mic: shareMic),
       status: status,
+      isLocal: local,
     );
 
 void main() {
@@ -44,5 +46,10 @@ void main() {
   test('mic follows mic sharing, not camera sharing', () {
     final nodes = [phone('a'), phone('b', shareMic: false), phone('c', shareCam: false)];
     expect(pickSensorPhone(nodes, 'mic', without: 'a')?.id, 'c');
+  });
+
+  test('never the coordinator itself (the pickers do not offer it either)', () {
+    final nodes = [phone('tab'), phone('coord', local: true)];
+    expect(pickSensorPhone(nodes, 'camera', without: 'tab'), isNull);
   });
 }
