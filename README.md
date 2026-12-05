@@ -135,23 +135,37 @@ If the venue Wi-Fi isolates clients or blocks mDNS, turn on a phone's **hotspot*
 | On-device smoke test | `tools/e2e_emulators.sh [--vision]` boots three emulators, pairs them over the real app, asserts no handler/fatal errors and saves screenshots |
 | Real phones | `docs/device_test_checklist.md` |
 
-Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. Verified on iOS Simulators (iOS 26.5): an iPhone coordinating Android emulator workers (pairing, Mesh Vision with TFLite on iOS, a 100-frame benchmark with 0 lost), a second iPhone joining as a worker via Bonjour, and the camera-denied path. The iOS Simulator has no camera, so iPhone camera streaming is untested. **Needs real phones:** real camera throughput, thermal behaviour, battery-saver and OEM background-kill behaviour, NSD discovery on real Wi-Fi, multi-phone speed-up numbers.
+Verified on emulators: install, deep-link pairing, encrypted join, release APK running TFLite detection. Verified on iOS Simulators (iOS 26.5): an iPhone coordinating Android emulator workers (pairing, Mesh Vision with TFLite on iOS, a 100-frame benchmark with 0 lost), a second iPhone joining as a worker via Bonjour, and the camera-denied path. The iOS Simulator has no camera, so iPhone camera streaming is untested. Verified on two real Android phones (Samsung Galaxy M13, OnePlus Nord CE4 Lite): Nearby discovery on real Wi-Fi, QR/deep-link and code join, camera streaming and detection, sound, benchmarks and kill tests, takeover, 10-minute soak; results below.
 
 ## Measured results
 
 ### Real phones
 
-TBD, measured on 3 phones on <date>.
+Measured on 5 December 2026 with two physical phones on one 5 GHz Wi-Fi network (Battery Saver on, both on USB power), release build, encryption on, a 100-frame dataset recorded by the M13's camera, EfficientDet-Lite0 detection:
 
-| Metric | 1 phone | 2 phones | 3 phones |
+- **Samsung Galaxy M13 5G** (SM-M136B, Android 14, 32-bit userspace)
+- **OnePlus Nord CE4 Lite** (CPH2661, Android 16, arm64)
+
+| Metric | M13 alone | OnePlus alone | Both phones |
 |---|---|---|---|
-| Benchmark wall time (s) |  |  |  |
-| Throughput (frames/s) |  |  |  |
-| Speed-up |  |  |  |
-| Live detection fps (in / out) |  |  |  |
-| Failure detection time (s) |  |  |  |
-| Chunks lost |  |  |  |
-| Crypto overhead |  |  |  |
+| Benchmark wall time | 26.1 s | 9.7 s | 7.1 s |
+| Throughput | 3.8 fps | 10.3 fps | 14.0 fps |
+| p50 / p95 latency per frame | 517 / 577 ms | 187 / 222 ms | 190 / 560 ms |
+| Frames lost | 0 | 0 | 0 |
+
+Two phones reach 14.0 fps, 99 % of the sum of what each does alone (3.8 + 10.3), so the mesh itself adds almost no overhead.
+
+| Robustness and cost | Result |
+|---|---|
+| Worker app killed mid-benchmark | death detected in 3.2 s, its frames recovered in 290 ms, 0 of 100 lost (2 requeued) |
+| Worker app force-stopped | shown offline within ~4 s |
+| Coordinator app killed | the worker took over as coordinator within ~7.5 s; the old coordinator showed "took over" and rejoined as a worker |
+| Encryption off vs on (2 phones) | 7.08 s vs 7.08 s: no measurable crypto cost |
+| Live Vision, 10-minute soak | 6-6.5 fps in and out, 0 dropped, memory flat (M13 217-305 MB, OnePlus 152-175 MB), no crash |
+| Wrong / rotated join code | rejected (`unpaired`) in ~30 ms; already paired phones still rejoin |
+| 30 laptop-simulated workers joining the OnePlus coordinator | 23 joined in one burst (the rest retry), stayed connected for 60 s, RTT ~50 ms |
+
+The same session found the bugs fixed in this release: a worker that lost its own Wi-Fi, or was backgrounded under Battery Saver, could take over and split the mesh in two; Rejoin failed after a takeover; live latency was negative because phone clocks differ by ~0.4 s; the coordinator kept almost all live frames for itself. See "Failure handling" for how each is handled now.
 
 ### Simulator (laptop processes, NOT phones)
 
@@ -165,7 +179,7 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 
 ## Limitations and future work
 
-- Coordinator takeover is on by default. Verified in `mesh_core` tests, the simulator (`--failover`) and with two iOS Simulators (the worker became coordinator about 5 s after the coordinator app was killed; the returning coordinator showed the takeover banner, joined as a worker, and when the new coordinator was killed in turn it took over again). Not yet verified on physical phones. Work in flight on the old coordinator (a running benchmark or live stream) is not carried over; start it again on the new coordinator. If the old coordinator comes back and starts its mesh again, it sees the new coordinator over Nearby and offers to join it as a worker. A promoted coordinator listens on port 47800 when it is free, so manual joins keep working. A worker's advertised address must be reachable by the others, so Android emulators behind NAT cannot take over for real phones.
+- Coordinator takeover is on by default. Verified on two physical Android phones, in `mesh_core` tests, the simulator (`--failover`) and with two iOS Simulators (the worker became coordinator about 5 s after the coordinator app was killed; the returning coordinator showed the takeover banner, joined as a worker, and when the new coordinator was killed in turn it took over again). Work in flight on the old coordinator (a running benchmark or live stream) is not carried over; start it again on the new coordinator. If the old coordinator comes back and starts its mesh again, it sees the new coordinator over Nearby and joins it as a worker automatically (or offers to, if that fails). A promoted coordinator listens on port 47800 when it is free, so manual joins keep working. A worker's advertised address must be reachable by the others, so Android emulators behind NAT cannot take over for real phones.
 - A benchmark waits for its chosen phones to come back if they all drop out; *Cancel run* stops it, and a cancelled run is not recorded.
 - Live detection is bounded by camera frame rate (default 8 fps, max 30 requested), phone CPU and Wi-Fi; frames beyond capacity are dropped on purpose.
 - All phones must be on the same Wi-Fi (or one's hotspot). No internet relay.
@@ -177,7 +191,7 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 
 Claude Code (Anthropic) was used as a coding assistant. The participant designed the system, directed the work and reviewed the code.
 
-**App (`app/pubspec.yaml`):** flutter, cupertino_icons, flutter_riverpod, nsd, device_info_plus, battery_plus, network_info_plus, shared_preferences, uuid, wakelock_plus, mobile_scanner, qr_flutter, lucide_icons, animations, permission_handler, path_provider, share_plus, mesh_core (local), tflite_flutter, camera, record, app_links, image, crypto. Dev: flutter_test, flutter_lints, flutter_launcher_icons.
+**App (`app/pubspec.yaml`):** flutter, cupertino_icons, flutter_riverpod, nsd, device_info_plus, battery_plus, network_info_plus, shared_preferences, uuid, wakelock_plus, mobile_scanner, qr_flutter, animations, permission_handler, path_provider, share_plus, mesh_core (local), tflite_flutter, camera, record, app_links, image, crypto. Dev: flutter_test, flutter_lints, flutter_launcher_icons.
 
 **mesh_core (`packages/mesh_core/pubspec.yaml`):** cryptography. Dev: lints, test.
 
@@ -187,8 +201,8 @@ Claude Code (Anthropic) was used as a coding assistant. The participant designed
 - EfficientDet-Lite0 object detector (quantized, with built-in detection post-processing; 90-slot COCO label map), from Google's TF Lite Task Library model zoo.
 - YAMNet audio classifier, Google MediaPipe models; labels from the TensorFlow Models AudioSet class map.
 
-**Fonts:** Inter and Inter Tight, SIL Open Font License 1.1 (`app/assets/fonts/OFL.txt`).
+**Fonts:** Inter and Inter Tight, SIL Open Font License 1.1 (`app/assets/fonts/OFL.txt`). Lucide icon font (lucide.dev), ISC licence (`app/assets/fonts/LUCIDE_LICENSE.txt`); the 39 icons used are listed in `app/lib/ui/icons.dart`.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party components keep their own licenses: the EfficientDet-Lite0 and YAMNet models are Apache-2.0 (`app/assets/models/README.md`), the Inter fonts are SIL OFL 1.1 (`app/assets/fonts/OFL.txt`), and pub.dev packages are under their respective licenses.
+MIT, see [LICENSE](LICENSE). Third-party components keep their own licenses: the EfficientDet-Lite0 and YAMNet models are Apache-2.0 (`app/assets/models/README.md`), the Inter fonts are SIL OFL 1.1 (`app/assets/fonts/OFL.txt`), the Lucide icon font is ISC, and pub.dev packages are under their respective licenses.
