@@ -1,0 +1,17 @@
+<section id="appdev">
+<p class="eyebrow">04 · APP DEVELOPMENT</p>
+<h2>Mobile architecture: the backend is the phones themselves</h2>
+<div class="row" style="gap:20px; align-items:center">
+<p class="pill dark">Flutter UI</p><p style="font-size:32px; color:var(--roast)">→</p>
+<p class="pill dark">Riverpod controllers</p><p style="font-size:32px; color:var(--roast)">→</p>
+<p class="pill dark">mesh_core engine</p><p style="font-size:32px; color:var(--roast)">→</p>
+<p class="pill dark">Encrypted WebSocket API</p><p style="font-size:32px; color:var(--roast)">→</p>
+<p class="pill dark">Peer phones</p>
+</div>
+<div class="cards c3">
+<div class="card"><h3>App → backend</h3><p class="body">No cloud. The coordinator phone is the backend: it runs a WebSocket server and a scheduler. Workers call it over a small JSON + binary protocol (hello, caps, assign, result, sensor data…).</p></div>
+<div class="card"><h3>Backend → storage</h3><p class="body">On-device only: identity keys, pins, join code, settings and benchmark history in app-private storage; recorded datasets as files on the recording phone. No user data leaves the LAN.</p></div>
+<div class="card accent"><h3>Key mobile functions</h3><p class="body">QR scan and Nearby join · per-sensor consent · camera and mic streaming · on-device TFLite · background survival · haptics · live topology.</p></div>
+</div>
+<aside>Map the track’s App → Backend/API → Database workflow honestly: the backend is peer-to-peer, the API is our own protocol, storage is on-device.</aside>
+</section>

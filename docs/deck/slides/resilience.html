@@ -1,0 +1,12 @@
+<section id="resilience" class="alt">
+<p class="eyebrow">04 · FAILURE HANDLING AND MIGRATION</p>
+<h2>Any phone can disappear. The mesh keeps going.</h2>
+<div class="cards c4">
+<div class="card fade-up" style="--i:0"><h3>Worker dies</h3><p class="body">1 s heartbeats; silent for 3 s means dead. Its chunks are requeued to other phones; results are idempotent, so nothing is counted twice.</p></div>
+<div class="card fade-up" style="--i:1"><h3>Worker drops Wi-Fi</h3><p class="body">It reconnects on its own with backoff and is recognised by its pinned key: no code, no taps.</p></div>
+<div class="card accent fade-up" style="--i:2"><h3>Coordinator dies</h3><p class="body">The lowest-id survivor takes over, only after checking the coordinator is really gone and not its own Wi-Fi.</p></div>
+<div class="card fade-up" style="--i:3"><h3>Mesh splits</h3><p class="body">Two coordinators of one mesh find each other and merge automatically. A foreground service keeps phones alive in the background.</p></div>
+</div>
+<p class="lead" style="width:1500px">Found on real phones, fixed and covered by tests: Battery Saver cutting a backgrounded app off, OEM freezers, phone clocks 0.4 s apart, and a stale address after a Wi-Fi change.</p>
+<aside>This is the hardest part of the challenge and our strongest differentiator: we tested on real phones, broke it, and fixed the root causes.</aside>
+</section>

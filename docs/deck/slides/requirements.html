@@ -1,0 +1,16 @@
+<section id="requirements" class="alt">
+<p class="eyebrow">04 · EVERY CRITICAL REQUIREMENT OF SNH-AD-04</p>
+<h2>All eight requirements, built and demonstrated</h2>
+<table>
+<tr><th style="width:26%">Requirement</th><th>How DeviceMesh handles it</th></tr>
+<tr><td>Device discovery</td><td>mDNS / NSD advert, QR invite, manual address + code</td></tr>
+<tr><td>Capability negotiation</td><td>Cores, CPU score, RAM, battery, charging, camera, mic, models; refreshed every 10 s</td></tr>
+<tr><td>Task partitioning</td><td>Frames and batches split into chunks; consent- and model-aware scheduler</td></tr>
+<tr><td>Latency</td><td>Picks the phone that will finish first (measured time + RTT); clock-corrected live p95</td></tr>
+<tr><td>Intermittent connectivity</td><td>Auto-reconnect with backoff; key pinning, so no code needed again</td></tr>
+<tr><td>Privacy</td><td>Separate camera / mic / compute consent on both ends; LAN only, in memory</td></tr>
+<tr><td>Device failure</td><td>Dead in 3 s; chunks requeued, 0 lost; coordinator takeover; split meshes heal</td></tr>
+<tr><td>Workload migration</td><td>In-flight work of a dead or leaving phone moves to the others automatically</td></tr>
+</table>
+<aside>Point the jury at this slide while the demo runs: every row is shown on camera.</aside>
+</section>

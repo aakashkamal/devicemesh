@@ -1,0 +1,25 @@
+<section id="tech" class="alt">
+<p class="eyebrow">03 · TECHNOLOGIES AND WHAT WAS BUILT</p>
+<h2>Built during the hackathon, end to end</h2>
+<div class="row grow" style="gap:48px">
+<div class="col grow" style="gap:20px">
+<h3>Key technologies</h3>
+<table>
+<tr><th style="width:34%">Layer</th><th>Used</th></tr>
+<tr><td>App</td><td>Flutter (Dart 3), Riverpod, Android + iOS</td></tr>
+<tr><td>Mesh engine</td><td>mesh_core: pure Dart, WebSockets</td></tr>
+<tr><td>Security</td><td>X25519, HKDF-SHA256, HMAC, AES-256-GCM</td></tr>
+<tr><td>On-device AI</td><td>TFLite: EfficientDet-Lite0, YAMNet</td></tr>
+<tr><td>Discovery</td><td>mDNS / NSD, QR invite, manual address</td></tr>
+<tr><td>Android</td><td>Kotlin foreground service, Wi-Fi + wake locks</td></tr>
+</table>
+</div>
+<div class="col grow" style="gap:20px">
+<h3>What was built</h3>
+<div class="card"><p class="body"><b style="color:var(--ink)">mesh_core</b>: coordinator, scoring scheduler, idempotent aggregator, live streams, heartbeats, guarded failover and split healing, encrypted transport; 54 automated tests.</p></div>
+<div class="card"><p class="body"><b style="color:var(--ink)">The app</b>: pairing, consent, Vision, Sound, benchmark with kill test and CSV export, topology view, security sheet; golden-tested screens.</p></div>
+<div class="card"><p class="body"><b style="color:var(--ink)">Tooling</b>: multi-process laptop simulator (crash, hang, failover, scale), 3-emulator end-to-end script, real-phone test campaign.</p></div>
+</div>
+</div>
+<aside>Emphasise that the mesh engine is written from scratch (no Firebase, no cloud, no third-party mesh SDK) and is tested in isolation.</aside>
+</section>

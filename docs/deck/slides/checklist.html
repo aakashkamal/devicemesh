@@ -1,0 +1,15 @@
+<section id="checklist">
+<p class="eyebrow">APP DEVELOPMENT TRACK CHECKLIST</p>
+<table>
+<tr><th style="width:24%">Item</th><th>DeviceMesh</th></tr>
+<tr><td>Platform</td><td>Cross-platform: Android 8+ (tested on Android 14 and 16 phones) and iOS 15.5+</td></tr>
+<tr><td>Framework</td><td>Flutter (Dart 3.11+), Riverpod; Kotlin for the Android foreground service</td></tr>
+<tr><td>Backend and APIs</td><td>Peer-to-peer: coordinator phone runs a WebSocket server (port 47800) with our own protocol; GET /mesh descriptor</td></tr>
+<tr><td>Database</td><td>None in the cloud; app-private key-value storage and files on each phone</td></tr>
+<tr><td>Authentication</td><td>Join code proven by HMAC; X25519 device keys pinned per phone; code rotation</td></tr>
+<tr><td>Device APIs</td><td>Camera, microphone, Wi-Fi/mDNS, battery, device info, haptics, wake and Wi-Fi locks, foreground service</td></tr>
+<tr><td>Architecture</td><td>Flutter UI → Riverpod controllers → mesh_core (coordinator, scheduler, aggregator, worker) → encrypted WebSockets</td></tr>
+<tr><td>Build and deploy</td><td>flutter build apk (split per ABI or universal phone APK); iOS via Xcode; tools/check.sh gate before every build</td></tr>
+</table>
+<aside>The track asks for these eight points after the five sections.</aside>
+</section>

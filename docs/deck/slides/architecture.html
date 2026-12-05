@@ -1,0 +1,17 @@
+<section id="architecture">
+<p class="eyebrow">03 · ARCHITECTURE AND WORKFLOW</p>
+<h2>A coordinator phone schedules; every phone computes</h2>
+<div style="position:relative; width:1664px; height:600px">
+<svg aria-label="Arrows linking the worker phones to the coordinator" width="1664" height="600" viewBox="0 0 1664 600" style="position:absolute; left:0; top:0">
+<path d="M470 150 L640 230" stroke="#8B5E3C" stroke-width="4" fill="none"/>
+<path d="M470 450 L640 370" stroke="#8B5E3C" stroke-width="4" fill="none"/>
+<path d="M1030 300 L1200 300" stroke="#8B5E3C" stroke-width="4" fill="none" stroke-dasharray="10 8"/>
+</svg>
+<div class="box" style="left:0; top:40px; width:470px"><h3>Phone B · camera</h3><p>Streams frames (NV21, 8 fps) after its owner turns on camera sharing; also computes.</p></div>
+<div class="box" style="left:0; top:340px; width:470px"><h3>Phone C · microphone</h3><p>Streams 1 s audio windows; computes detection and sound chunks it is given.</p></div>
+<div class="box coord" style="left:640px; top:120px; width:390px; height:360px"><h3>Coordinator phone A</h3><p>Registry · heartbeat · scheduler · aggregator · live streams · pairing and pins · its own local worker</p></div>
+<div class="box" style="left:1200px; top:120px; width:464px"><h3>Every phone runs</h3><p>On-device TFLite: EfficientDet-Lite0 (objects) and YAMNet (sounds). Results go back tagged with the phone that computed them.</p></div>
+<p style="position:absolute; left:440px; top:520px; width:900px; font-size:24px; color:var(--ink2)">WebSocket on the LAN (port 47800) · X25519 + HKDF keys · AES-256-GCM on every frame · mDNS discovery · QR invite</p>
+</div>
+<aside>Walk the flow: discover (mDNS/QR) → pair (code proof) → capabilities → frames split into chunks → scheduled to the phone that will finish first → results aggregated in order. If the coordinator dies, a worker takes over.</aside>
+</section>

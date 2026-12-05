@@ -1,0 +1,16 @@
+<section id="security">
+<p class="eyebrow">04 · SECURITY AND PRIVACY</p>
+<div class="row grow" style="gap:64px">
+<div class="col grow" style="gap:28px">
+<h2>The join code never crosses the network</h2>
+<div class="cards c2">
+<div class="card"><h3>Pairing</h3><p class="body">80-bit code. Each side proves it with an HMAC over both public keys and nonces, so neither a fake phone nor a fake coordinator gets in.</p></div>
+<div class="card"><h3>Encryption</h3><p class="body">X25519 + HKDF session keys, one per direction; AES-256-GCM on every frame; replay guard on sequence numbers.</p></div>
+<div class="card"><h3>Pinning and rotation</h3><p class="body">Paired phones are pinned to their key and rejoin without the code; a new code locks out new joins.</p></div>
+<div class="card accent"><h3>Consent and limits</h3><p class="body">Camera, mic and compute switched separately per phone. Unpaired peers: 64 KB, 5 s, 4 per host; floods cannot block joins.</p></div>
+</div>
+</div>
+<img class="shot" src="/_blob/ca6ff7c76013def17c8c7590595e0719" alt="Security sheet showing encryption on, rejected attempts and paired phones">
+</div>
+<aside>Mention we red-teamed it: wrong codes, garbage frames, an 8 MB frame, 40 parallel unpaired sockets and 300 half-open HTTP connections were all handled on a real phone.</aside>
+</section>
