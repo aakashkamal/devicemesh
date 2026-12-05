@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/coordinator_controller.dart';
 import '../services/live_controller.dart';
 import '../services/models.dart';
+import '../services/sentry.dart';
 import '../theme/tokens.dart';
 import '../theme/typography.dart';
 import '../ui/icons.dart';
 import '../ui/ui.dart';
+import 'sentry_widgets.dart';
 import 'sheets.dart';
 import 'vision_screen.dart';
 
@@ -63,7 +65,9 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
         stopText(s.stopReason, 'mic'),
     ];
 
-    return ListView(
+    final banner = kSentryEnabled ? ref.watch(sentryProvider).banner : null;
+
+    final list = ListView(
       padding: EdgeInsets.fromLTRB(Sp.screen, top + 12, Sp.screen, dockClearance(context, 160)),
       children: [
         Row(children: [
@@ -149,6 +153,13 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
                   style: T.caption(),
                   textAlign: TextAlign.center),
             ),
+          if (kSentryEnabled) ...[
+            const SizedBox(height: Sp.s16),
+            SentryCard(
+                camName: camSel == null ? 'Camera' : name(camSel),
+                micName: micSel == null ? 'Microphone' : name(micSel),
+                running: running),
+          ],
           const SizedBox(height: Sp.s16),
           _Timeline(entries: cs.scene),
           if (running || v.frame != null || s.labels.isNotEmpty) ...[
@@ -161,6 +172,33 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
         ],
       ],
     );
+    if (!kSentryEnabled) return list;
+    // A Sentry alert stays on top of the screen however far it is scrolled.
+    return Stack(children: [
+      Positioned.fill(child: list),
+      Positioned(
+        top: top + 8,
+        left: Sp.screen,
+        right: Sp.screen,
+        child: AnimatedSwitcher(
+          duration: Dur.page,
+          switchInCurve: kEase,
+          switchOutCurve: kEase,
+          transitionBuilder: (child, a) => FadeTransition(
+            opacity: a,
+            child: SlideTransition(
+                position: Tween(begin: const Offset(0, -0.4), end: Offset.zero).animate(a),
+                child: child),
+          ),
+          child: banner == null
+              ? const SizedBox.shrink()
+              : SentryBanner(
+                  key: ValueKey(banner.at),
+                  alert: banner,
+                  onDismiss: ref.read(sentryProvider.notifier).dismiss),
+        ),
+      ),
+    ]);
   }
 
   Future<void> _start(String cam, String mic) => Future.wait([
@@ -334,9 +372,11 @@ class _TimelineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cam = e.source == 'camera', mic = e.source == 'mic';
+    final cam = e.source == 'camera', mic = e.source == 'mic', sentry = e.source == 'sentry';
     final String? how = e.source == null
         ? null
+        : sentry
+            ? '${e.sensorName} · ${e.computedName}'
         : e.sensorName == null
             ? 'computed on ${e.computedName}'
             : e.sensorName == e.computedName
@@ -351,12 +391,20 @@ class _TimelineRow extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: cam ? C.ink : (mic ? C.accent : Colors.white.withValues(alpha: 0.8)),
+            color: sentry
+                ? C.accentInk
+                : cam
+                    ? C.ink
+                    : (mic ? C.accent : Colors.white.withValues(alpha: 0.8)),
           ),
           child: Icon(
-              cam ? LucideIcons.camera : (mic ? LucideIcons.mic : LucideIcons.zap),
+              sentry
+                  ? LucideIcons.shieldCheck
+                  : cam
+                      ? LucideIcons.camera
+                      : (mic ? LucideIcons.mic : LucideIcons.zap),
               size: 15,
-              color: (cam || mic) ? Colors.white : C.ink),
+              color: sentry ? C.accentFill : ((cam || mic) ? Colors.white : C.ink)),
         ),
         const SizedBox(width: 10),
         Expanded(

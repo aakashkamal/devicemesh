@@ -1,0 +1,90 @@
+import 'dart:io';
+
+import 'package:devicemesh/services/sentry.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late DateTime t;
+  SentryEngine engine({SentryPreset preset = SentryPreset.talking}) =>
+      SentryEngine(preset: preset, now: () => t);
+  void wait(int ms) => t = t.add(Duration(milliseconds: ms));
+
+  setUp(() => t = DateTime(2026, 12, 6, 10));
+
+  test('fires when the camera sees a person and the mic hears a voice', () {
+    final e = engine();
+    expect(e.onVision(['person', 'chair'], 'Galaxy Tab A8', 'OnePlus Nord'), isNull);
+    wait(1200);
+    final a = e.onSound(['Speech'], 'Galaxy M13', 'Galaxy M13')!;
+    expect(a.title, 'Person + Speech');
+    expect(a.sensors, 'Galaxy Tab A8 camera + Galaxy M13 mic');
+    expect(a.computed, 'computed on OnePlus Nord and Galaxy M13');
+  });
+
+  test('either order works', () {
+    final e = engine();
+    expect(e.onSound(['Conversation'], 'Galaxy M13', 'OnePlus Nord'), isNull);
+    wait(3000);
+    final a = e.onVision(['person'], 'Galaxy Tab A8', 'OnePlus Nord')!;
+    expect(a.title, 'Person + Conversation');
+    expect(a.computed, 'computed on OnePlus Nord');
+  });
+
+  test('halves further apart than the window do not fire', () {
+    final e = engine();
+    e.onVision(['person'], 'cam', 'a');
+    wait(5001);
+    expect(e.seen, isNull);
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNull);
+    expect(e.heard, isNotNull);
+  });
+
+  test('labels outside the rule are ignored', () {
+    final e = engine();
+    expect(e.onVision(['dog', 'cup'], 'cam', 'a'), isNull);
+    expect(e.seen, isNull);
+    expect(e.onSound(['Music', 'Inside, small room'], 'mic', 'b'), isNull);
+    expect(e.heard, isNull);
+  });
+
+  test('one alert per event: cooldown, then fires again', () {
+    final e = engine();
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
+    wait(1000);
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNull, reason: 'still cooling down');
+    wait(12000);
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Yell'], 'mic', 'b')?.title, 'Person + Yell');
+  });
+
+  test('loud-noise rule: a clap or knock with a person in view', () {
+    final e = engine(preset: SentryPreset.noise);
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNull, reason: 'a voice is not a loud noise');
+    expect(e.onSound(['Speech', 'Clapping'], 'mic', 'b')?.title, 'Person + Clapping');
+  });
+
+  test('reset forgets both halves and the cooldown', () {
+    final e = engine();
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull);
+    e.reset();
+    expect(e.seen, isNull);
+    expect(e.heard, isNull);
+    e.onVision(['person'], 'cam', 'a');
+    expect(e.onSound(['Speech'], 'mic', 'b'), isNotNull, reason: 'no cooldown after reset');
+  });
+
+  test('every sound class in the presets exists in the YAMNet label file', () async {
+    final labels = (await File('assets/models/yamnet_labels.txt').readAsLines()).toSet();
+    for (final p in SentryPreset.values) {
+      expect(labels.containsAll(p.hear), isTrue,
+          reason: '${p.name}: ${p.hear.difference(labels)} not in yamnet_labels.txt');
+    }
+    final coco = (await File('assets/models/coco_labels.txt').readAsLines()).toSet();
+    for (final p in SentryPreset.values) {
+      expect(coco.containsAll(p.see), isTrue);
+    }
+  });
+}
