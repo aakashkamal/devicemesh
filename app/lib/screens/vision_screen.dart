@@ -24,8 +24,12 @@ const _nodePalette = [
 Color nodeColor(String id) =>
     _nodePalette[id.codeUnits.fold<int>(0, (a, b) => a + b) % _nodePalette.length];
 
-String stopText(String? reason, String sensor) {
+String stopText(String? reason, String sensor, {bool waiting = false}) {
   final what = sensor == 'camera' ? 'Camera' : 'Microphone';
+  if (waiting) {
+    return '${stopText(reason, sensor)}. No other phone shares its ${what.toLowerCase()}: '
+        'this resumes by itself when one does.';
+  }
   return switch (reason) {
     'consent' => '$what stopped by owner',
     'node_dead' => 'That phone went offline',
@@ -389,7 +393,7 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
           if (v.stopReason != null && v.stopReason != 'stopped' && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),
-              child: ErrorState(message: stopText(v.stopReason, 'camera')),
+              child: ErrorState(message: stopText(v.stopReason, 'camera', waiting: v.waiting)),
             ),
           if (v.error != null)
             Padding(
@@ -397,13 +401,13 @@ class _VisionScreenState extends ConsumerState<VisionScreen> {
               child: ErrorState(message: v.error!),
             ),
           MeshButton(
-            label: v.running ? 'Stop' : (v.starting ? 'Starting…' : 'Start Mesh Vision'),
-            icon: v.running ? LucideIcons.square : LucideIcons.play,
-            kind: v.running ? ButtonKind.ink : ButtonKind.accent,
+            label: v.running || v.waiting ? 'Stop' : (v.starting ? 'Starting…' : 'Start Mesh Vision'),
+            icon: v.running || v.waiting ? LucideIcons.square : LucideIcons.play,
+            kind: v.running || v.waiting ? ButtonKind.ink : ButtonKind.accent,
             expand: true,
-            onTap: v.starting || (!v.running && sel == null)
+            onTap: v.starting || (!v.running && !v.waiting && sel == null)
                 ? null
-                : () => v.running ? ctl.stop() : ctl.start(sel!, extra: {'lens': _lens}),
+                : () => v.running || v.waiting ? ctl.stop() : ctl.start(sel!, extra: {'lens': _lens}),
           ),
           if (cams.isEmpty)
             Padding(
@@ -514,7 +518,7 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
           if (v.stopReason != null && v.stopReason != 'stopped' && !v.running)
             Padding(
               padding: const EdgeInsets.only(bottom: Sp.s12),
-              child: ErrorState(message: stopText(v.stopReason, 'mic')),
+              child: ErrorState(message: stopText(v.stopReason, 'mic', waiting: v.waiting)),
             ),
           if (v.error != null)
             Padding(
@@ -522,13 +526,13 @@ class _SoundScreenState extends ConsumerState<SoundScreen> {
               child: ErrorState(message: v.error!),
             ),
           MeshButton(
-            label: v.running ? 'Stop' : 'Start listening',
-            icon: v.running ? LucideIcons.square : LucideIcons.mic,
-            kind: v.running ? ButtonKind.ink : ButtonKind.accent,
+            label: v.running || v.waiting ? 'Stop' : 'Start listening',
+            icon: v.running || v.waiting ? LucideIcons.square : LucideIcons.mic,
+            kind: v.running || v.waiting ? ButtonKind.ink : ButtonKind.accent,
             expand: true,
-            onTap: v.starting || (!v.running && sel == null)
+            onTap: v.starting || (!v.running && !v.waiting && sel == null)
                 ? null
-                : () => v.running ? ctl.stop() : ctl.start(sel!),
+                : () => v.running || v.waiting ? ctl.stop() : ctl.start(sel!),
           ),
           if (v.running) ...[
             const SizedBox(height: Sp.s16),

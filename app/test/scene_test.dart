@@ -297,4 +297,19 @@ void main() {
     expect(find.text('Not running'), findsOneWidget);
     expect(find.text('That phone went offline'), findsOneWidget);
   });
+
+  testWidgets('a camera with no phone to move to waits, and says it resumes by itself', (t) async {
+    final nodes = [camNode('a', 'Galaxy Tab A8'), camNode('b', 'Galaxy M13')];
+    await pumpScreen(t, const CoordinatorShell(), overrides: [
+      coord(secureState(nodes: nodes)),
+      visionProvider.overrideWith(
+          () => FakeVision(const LiveState(nodeId: 'b', stopReason: 'node_dead', waiting: true))),
+      soundProvider.overrideWith(() => FakeSound(const LiveState(running: true, nodeId: 'a', computedBy: 'a'))),
+    ]);
+    await openScene(t);
+    expect(find.text('Waiting for a phone'), findsOneWidget);
+    expect(find.textContaining('resumes by itself'), findsOneWidget);
+    expect(find.text('Stop scene'), findsOneWidget, reason: 'the scene is still on');
+    expect(t.takeException(), isNull);
+  });
 }

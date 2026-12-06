@@ -57,8 +57,13 @@ class LiveState {
     this.share = const {},
     this.stopReason,
     this.error,
+    this.waiting = false,
   });
   final bool starting, running;
+
+  /// The sensor's phone went away and no other phone shares that sensor: the
+  /// stream resumes by itself as soon as one does (or Stop gives up).
+  final bool waiting;
   final String? nodeId;
   final ui.Image? frame;
   final List<Detection> detections;
@@ -86,6 +91,7 @@ class LiveState {
     Map<String, int>? share,
     String? stopReason,
     String? error,
+    bool? waiting,
     bool clearReason = false,
     bool clearError = false,
   }) =>
@@ -104,6 +110,7 @@ class LiveState {
         share: share ?? this.share,
         stopReason: clearReason ? null : (stopReason ?? this.stopReason),
         error: clearError ? null : (error ?? this.error),
+        waiting: waiting ?? this.waiting,
       );
 }
 
@@ -131,10 +138,22 @@ abstract class LiveController extends Notifier<LiveState> {
   /// pressed Stop: the stream then moves to another phone sharing the sensor.
   static const _sensorGone = {'consent', 'node_dead', 'node_left'};
 
+  /// Watches the mesh while [LiveState.waiting], to resume on the first phone
+  /// that shares the sensor.
+  ProviderSubscription<CoordinatorState>? _wait;
+
   @override
   LiveState build() {
-    ref.onDispose(() => _tick?.cancel());
+    ref.onDispose(() {
+      _tick?.cancel();
+      _wait?.close();
+    });
     return const LiveState();
+  }
+
+  void _stopWaiting() {
+    _wait?.close();
+    _wait = null;
   }
 
   CoordinatorController get _cc => ref.read(coordinatorProvider.notifier);
@@ -143,6 +162,7 @@ abstract class LiveController extends Notifier<LiveState> {
   Future<void> start(String nodeId, {Map<String, dynamic> extra = const {}}) async {
     final c = _cc.coordinator;
     if (c == null || state.running || state.starting) return;
+    _stopWaiting();
     state = LiveState(starting: true, nodeId: nodeId);
     _extra = extra;
     _gen++;
@@ -164,7 +184,7 @@ abstract class LiveController extends Notifier<LiveState> {
         _s = null;
         _gen++;
         if (_sensorGone.contains(reason)) {
-          _sensorWentAway(nodeId, reason);
+          sensorWentAway(nodeId, reason);
           return;
         }
         // Rates describe "now": a stopped stream has none. p95 and dropped
@@ -188,8 +208,10 @@ abstract class LiveController extends Notifier<LiveState> {
   Future<void> stop() async {
     final s = _s;
     if (s == null) {
-      // Already ended by itself: Stop acknowledges why, so stop showing it.
-      state = state.copyWith(clearReason: true);
+      // Already ended by itself: Stop acknowledges why, so stop showing it,
+      // and stops waiting for a phone to resume on.
+      _stopWaiting();
+      state = state.copyWith(clearReason: true, waiting: false);
       return;
     }
     await s.stop();
@@ -199,7 +221,8 @@ abstract class LiveController extends Notifier<LiveState> {
   /// Its last picture is not kept on screen (the owner may have withdrawn it),
   /// and the stream carries on from another phone that shares the sensor,
   /// preferring one that is not already the other stream's sensor.
-  Future<void> _sensorWentAway(String oldId, String reason) async {
+  @visibleForTesting
+  Future<void> sensorWentAway(String oldId, String reason) async {
     final old = state.frame;
     state = LiveState(
         nodeId: oldId, stopReason: reason, p95: state.p95, dropped: state.dropped);
@@ -208,7 +231,6 @@ abstract class LiveController extends Notifier<LiveState> {
     final busy = ref.read(this is VisionController ? soundProvider : visionProvider).nodeId;
     final next = pickSensorPhone(ref.read(coordinatorProvider).nodes, sensor,
         without: oldId, avoid: busy);
-    if (next == null) return;
     final from = _cc.nameOf(oldId);
     final what = sensor == 'camera' ? 'Camera' : 'Mic';
     final why = switch (reason) {
@@ -216,9 +238,33 @@ abstract class LiveController extends Notifier<LiveState> {
       'node_dead' => '$from went offline',
       _ => '$from left the mesh',
     };
+    if (next == null) {
+      // Nothing is switched on that its owner has not shared: wait for a
+      // phone that shares the sensor (this one coming back counts).
+      state = state.copyWith(waiting: true);
+      final none = 'no other phone shares its ${sensor == 'camera' ? 'camera' : 'microphone'}';
+      _cc.addScene('$what paused: $why, $none', LogKind.info, 'move', '$what paused', '$why, $none');
+      _wait = ref.listen<CoordinatorState>(coordinatorProvider, (_, cs) => _resume(cs.nodes));
+      return;
+    }
     _cc.addScene('$what moved to ${next.name}: $why', LogKind.info, 'move',
         '$what moved to ${next.name}', why);
     await start(next.id, extra: _extra);
+  }
+
+  /// While waiting, the first phone that shares the sensor picks the stream up.
+  void _resume(List<NodeView> nodes) {
+    if (!state.waiting || state.running || state.starting) return;
+    final busy = ref.read(this is VisionController ? soundProvider : visionProvider).nodeId;
+    final next = pickSensorPhone(nodes, sensor, without: '', avoid: busy);
+    if (next == null) return;
+    // Stop watching first: the timeline row below is itself a mesh update.
+    _stopWaiting();
+    state = state.copyWith(waiting: false);
+    final what = sensor == 'camera' ? 'Camera' : 'Mic';
+    _cc.addScene('$what resumed on ${next.name}', LogKind.info, 'move', '$what resumed on ${next.name}',
+        '${next.name} shares its ${sensor == 'camera' ? 'camera' : 'microphone'}');
+    start(next.id, extra: _extra);
   }
 
   void _poll(LiveStream s) {

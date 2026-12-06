@@ -37,7 +37,8 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
     final remote = cs.nodes.where((n) => n.alive && n.id != local).toList();
     final cams = remote.where((n) => n.caps.hasCamera && n.consent.camera).toList();
     final mics = remote.where((n) => n.caps.hasMic && n.consent.mic).toList();
-    final running = v.running || s.running;
+    // A stream waiting for a phone to share its sensor still belongs to a running scene.
+    final running = v.running || s.running || v.waiting || s.waiting;
     final starting = v.starting || s.starting;
     final camSel = (v.running || v.starting)
         ? v.nodeId
@@ -60,9 +61,9 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
       if (s.error != null) s.error!,
       // A stream that ended by itself (not by Stop) says why.
       if (!v.running && v.stopReason != null && v.stopReason != 'stopped')
-        stopText(v.stopReason, 'camera'),
+        stopText(v.stopReason, 'camera', waiting: v.waiting),
       if (!s.running && s.stopReason != null && s.stopReason != 'stopped')
-        stopText(s.stopReason, 'mic'),
+        stopText(s.stopReason, 'mic', waiting: s.waiting),
     ];
 
     final banner = kSentryEnabled ? ref.watch(sentryProvider).banner : null;
@@ -101,9 +102,13 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
             // What each stream is using now: a stream that ended by itself
             // shows "Not running", not the phone the picker would choose next.
             _Route(
-                cam: (v.running || v.starting) && v.nodeId != null ? name(v.nodeId!) : null,
+                cam: (v.running || v.starting) && v.nodeId != null
+                    ? name(v.nodeId!)
+                    : (v.waiting ? 'Waiting for a phone' : null),
                 camId: (v.running || v.starting) ? v.nodeId : null,
-                mic: (s.running || s.starting) && s.nodeId != null ? name(s.nodeId!) : null,
+                mic: (s.running || s.starting) && s.nodeId != null
+                    ? name(s.nodeId!)
+                    : (s.waiting ? 'Waiting for a phone' : null),
                 micId: (s.running || s.starting) ? s.nodeId : null)
           else ...[
             _Label(icon: LucideIcons.camera, text: 'Camera from'),
