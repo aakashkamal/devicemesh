@@ -278,9 +278,6 @@ phone results.
 I used Claude Code (Anthropic) as a coding assistant. I designed the system, directed the work and reviewed the
 code.
 
-The demo video was edited with ffmpeg (`tools/video/`); the narration script and timings are in
-`docs/voiceover.md`.
-
 **App** (`app/pubspec.yaml`): flutter, cupertino_icons, flutter_riverpod, nsd, device_info_plus, battery_plus,
 network_info_plus, shared_preferences, uuid, wakelock_plus, mobile_scanner, qr_flutter, animations,
 permission_handler, path_provider, share_plus, mesh_core (local), tflite_flutter, camera, record, app_links, image,

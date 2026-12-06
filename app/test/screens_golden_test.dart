@@ -15,7 +15,7 @@ import 'package:mesh_core/mesh_core.dart';
 import 'harness.dart';
 
 Future<void> shot(WidgetTester t, String name) => expectLater(
-    find.byType(MaterialApp), matchesGoldenFile('../../docs/screens/$name.png'));
+    find.byType(MaterialApp), matchesGoldenFile('goldens/screens/$name.png'));
 
 Override coord(CoordinatorState s) =>
     coordinatorProvider.overrideWith(() => FakeCoordinator(s));

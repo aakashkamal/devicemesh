@@ -20,7 +20,7 @@ import 'harness.dart';
 import 'package:devicemesh/services/bench_controller.dart';
 
 Future<void> shot(WidgetTester t, String name) => expectLater(
-    find.byType(MaterialApp), matchesGoldenFile('../../docs/screens/$name.png'));
+    find.byType(MaterialApp), matchesGoldenFile('goldens/screens/$name.png'));
 
 Override coord(CoordinatorState s) =>
     coordinatorProvider.overrideWith(() => FakeCoordinator(s));
