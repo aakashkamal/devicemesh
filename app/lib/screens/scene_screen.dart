@@ -86,7 +86,9 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
         const SizedBox(height: 4),
         Text('Camera on one phone, mic on another, one app.', style: T.caption()),
         const SizedBox(height: Sp.s16),
-        if (remote.isEmpty)
+        // A scene that lost its only phones is still on and waiting: show
+        // that, not the first-run empty state.
+        if (remote.isEmpty && !running && !starting)
           const Entrance(
             child: GlassSurface(
               padding: EdgeInsets.all(24),
@@ -104,11 +106,11 @@ class _SceneScreenState extends ConsumerState<SceneScreen> {
             _Route(
                 cam: (v.running || v.starting) && v.nodeId != null
                     ? name(v.nodeId!)
-                    : (v.waiting ? 'Waiting for a phone' : null),
+                    : (v.waiting ? 'Waiting' : null),
                 camId: (v.running || v.starting) ? v.nodeId : null,
                 mic: (s.running || s.starting) && s.nodeId != null
                     ? name(s.nodeId!)
-                    : (s.waiting ? 'Waiting for a phone' : null),
+                    : (s.waiting ? 'Waiting' : null),
                 micId: (s.running || s.starting) ? s.nodeId : null)
           else ...[
             _Label(icon: LucideIcons.camera, text: 'Camera from'),

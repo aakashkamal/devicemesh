@@ -236,7 +236,8 @@ and 17.9 fps (1.4×), and the best three-phone run during the recording reached 
 | Worker force-stopped, reopened, Rejoin | joined straight away; after a takeover, Rejoin finds the new coordinator over Nearby |
 | 40 unpaired connections from a laptop | 4 accepted (the per-address cap), 36 refused, none left open after 6 s; the tablet could still rejoin during the flood |
 | 30 simulated workers joining the M13 (the slowest phone) | 12 joined in the first 5 s, no disconnects over 30 s, round trips of 54-100 ms |
-| Waiting and resuming (Android emulators, 6 December) | three emulators in Mesh Scene, only one sharing a camera: its owner turned sharing off, the scene showed "Waiting for a phone" and kept the mic going, and the camera came back on its own when sharing was turned on again; the camera emulator's network was then cut for about 15 s, and the camera resumed by itself when it reconnected |
+| Waiting and resuming (Android emulators, 6 December) | three emulators in Mesh Scene, only one sharing a camera: its owner turned sharing off, the scene showed it was waiting and kept the mic going, and the camera came back on its own when sharing was turned on again; the camera emulator's network was then cut for about 15 s, and the camera resumed by itself when it reconnected |
+| Waiting and resuming (OnePlus as coordinator, an emulator giving camera and mic, 6 December) | camera sharing off on the emulator: the OnePlus paused the camera and kept the mic; turned back on, the camera resumed within a second without touching the OnePlus. The emulator's network cut for 15 s: both camera and mic paused, and both resumed one second after it came back |
 | Live Vision from the tablet camera (front or back) | about 7 fps, p95 of 209-230 ms; Mesh Scene ran for 2 minutes with the tablet's camera and the M13's mic on one timeline |
 | Sensor failover in Mesh Scene | camera sharing turned off on the OnePlus: the camera moved to the tablet in about 1 s, keeping the front lens; tablet app killed while it gave both camera and mic: both moved to the OnePlus once it was marked offline; with no phone left sharing, the picture cleared and the reason was shown |
 
@@ -251,7 +252,9 @@ Live latency came out negative because phone clocks differ by about 0.4 s. Low-c
 head) cluttered the live view. The sound list next to the camera got cut off on small phones with large fonts. A
 camera whose owner stopped sharing froze on its last picture instead of moving to another phone. And on
 the emulators, a join link opened right at launch could join before the app had loaded its own id, so two phones
-ended up with the same empty id and the second was refused.
+ended up with the same empty id and the second was refused. Last, on the OnePlus: a long one-word phone name
+(an emulator's is `sdk_gphone64_arm64`) ran out of the camera card and made the sound card jump each time the work
+moved, and a scene that lost its only other phone showed "No phones yet" instead of saying it was waiting.
 
 ### Simulator (laptop processes, not phones)
 

@@ -307,8 +307,25 @@ void main() {
       soundProvider.overrideWith(() => FakeSound(const LiveState(running: true, nodeId: 'a', computedBy: 'a'))),
     ]);
     await openScene(t);
-    expect(find.text('Waiting for a phone'), findsOneWidget);
+    expect(find.text('Waiting'), findsOneWidget);
     expect(find.textContaining('resumes by itself'), findsOneWidget);
+    expect(find.text('Stop scene'), findsOneWidget, reason: 'the scene is still on');
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a scene whose only phone dropped out still shows it is waiting', (t) async {
+    // The camera and mic phone went offline: no other phone is in the mesh.
+    await pumpScreen(t, const CoordinatorShell(), overrides: [
+      coord(secureState(nodes: [])),
+      visionProvider.overrideWith(
+          () => FakeVision(const LiveState(nodeId: 'a', stopReason: 'node_dead', waiting: true))),
+      soundProvider.overrideWith(
+          () => FakeSound(const LiveState(nodeId: 'a', stopReason: 'node_dead', waiting: true))),
+    ]);
+    await openScene(t);
+    expect(find.text('No phones yet'), findsNothing);
+    expect(find.text('Waiting'), findsNWidgets(2));
+    expect(find.textContaining('resumes by itself'), findsNWidgets(2));
     expect(find.text('Stop scene'), findsOneWidget, reason: 'the scene is still on');
     expect(t.takeException(), isNull);
   });
