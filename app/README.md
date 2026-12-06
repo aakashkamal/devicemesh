@@ -1,17 +1,16 @@
-# devicemesh
+# DeviceMesh app
 
-A new Flutter project.
+The Flutter app (Android and iOS) for DeviceMesh. Overview, architecture, security model and results are in the
+[repository README](../README.md); the mesh engine it uses is [`packages/mesh_core`](../packages/mesh_core).
 
-## Getting Started
+```
+flutter pub get
+flutter run                     # debug on a connected phone
+flutter build apk --release     # release APK
+flutter test                    # widget, golden and controller tests
+```
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Layout: `lib/screens/` (UI), `lib/services/` (Riverpod controllers: coordinator, worker, live streams, bench,
+Sentry), `lib/ml/` (TFLite detection and sound), `lib/sensors/` (camera and microphone), `lib/theme/` and
+`lib/ui/` (design system, see [`docs/design.md`](../docs/design.md)). The Android foreground service is in
+`android/app/src/main/kotlin/`.

@@ -159,12 +159,12 @@ Verified on emulators: install, deep-link pairing, encrypted join, release APK r
 | **All three** | **4.58 s** | **21.8 fps** | **0** |
 | All three, tablet force-stopped mid-run | 5.85 s | 17.1 fps | **0** (2 requeued) |
 
-All three together reach 21.8 fps, 94 % of the sum of what each does alone (12.7 + 6.8 + 3.8 = 23.3), with p50 / p95 of 166 / 542 ms per frame. The app's built-in scaling test, which starts with phones whose speed is not yet measured, gave 12.7 → 15.7 → 18.8 fps for 1 → 2 → 3 devices. Every run found the same 129 objects, whichever phones did the work.
+All three together reach 21.8 fps, 94 % of the sum of what each does alone (12.7 + 6.8 + 3.8 = 23.3), with p50 / p95 of 166 / 542 ms per frame. The app's built-in scaling test, which starts with phones whose speed is not yet measured, gave 12.7 → 15.7 → 18.8 fps for 1 → 2 → 3 devices; in the recorded demo it gave 12.7 → 13.2 → 17.9 fps (1.4×), and the best three-phone run during the recording reached 20.7 fps. Every run found the same 129 objects, whichever phones did the work.
 
 | Robustness | Result |
 |---|---|
 | Worker force-stopped mid-benchmark | death detected in 3.1 s, its frames recovered in 0.2 s, 0 of 100 lost |
-| Coordinator force-stopped | the M13 took over as coordinator **~2.5 s** later and the tablet rejoined it; the OnePlus, reopened, saw the new coordinator over Nearby and joined it as a worker in ~8 s (no split mesh) |
+| Coordinator force-stopped | the M13 took over as coordinator **~2.5 s** later (3.2 s in the demo video, timed from the recording) and the tablet rejoined it; the OnePlus, reopened, saw the new coordinator over Nearby and joined it as a worker in ~8 s (no split mesh) |
 | Two takeovers in a row (OnePlus, then M13 stopped) | the tablet took over; everyone ended in one mesh |
 | Worker's Wi-Fi off for ~25 s | coordinator dropped it and live Vision kept running; the worker logged "this phone is offline: not taking over" (no split brain) and rejoined by itself ~4 s after Wi-Fi returned |
 | Home pressed on a worker / on the coordinator for 60 s | stayed connected, no takeover |
@@ -190,7 +190,7 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 
 ## Limitations and future work
 
-- Coordinator takeover is on by default. Verified on two physical Android phones, in `mesh_core` tests, the simulator (`--failover`) and with two iOS Simulators (the worker became coordinator about 5 s after the coordinator app was killed; the returning coordinator showed the takeover banner, joined as a worker, and when the new coordinator was killed in turn it took over again). Work in flight on the old coordinator (a running benchmark or live stream) is not carried over; start it again on the new coordinator. If the old coordinator comes back and starts its mesh again, it sees the new coordinator over Nearby and joins it as a worker automatically (or offers to, if that fails). A promoted coordinator listens on port 47800 when it is free, so manual joins keep working. A worker's advertised address must be reachable by the others, so Android emulators behind NAT cannot take over for real phones.
+- Coordinator takeover is on by default. Verified on three physical Android phones, in `mesh_core` tests, the simulator (`--failover`) and with two iOS Simulators (the worker became coordinator about 5 s after the coordinator app was killed; the returning coordinator showed the takeover banner, joined as a worker, and when the new coordinator was killed in turn it took over again). Work in flight on the old coordinator (a running benchmark or live stream) is not carried over; start it again on the new coordinator. If the old coordinator comes back and starts its mesh again, it sees the new coordinator over Nearby and joins it as a worker automatically (or offers to, if that fails). A promoted coordinator listens on port 47800 when it is free, so manual joins keep working. A worker's advertised address must be reachable by the others, so Android emulators behind NAT cannot take over for real phones.
 - A benchmark waits for its chosen phones to come back if they all drop out; *Cancel run* stops it, and a cancelled run is not recorded.
 - Live detection is bounded by camera frame rate (default 8 fps, max 30 requested), phone CPU and Wi-Fi; frames beyond capacity are dropped on purpose.
 - All phones must be on the same Wi-Fi (or one's hotspot). No internet relay.

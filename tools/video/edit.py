@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ED = os.environ.get('EDIT_DIR', '/tmp/devicemesh-edit')  # rendered graphics and clips
 GFX = f'{ED}/gfx'
 CLIPS = f'{ED}/clips'
-FONTS = '/Users/aakash/devicemesh/app/assets/fonts'
+FONTS = os.path.join(HERE, '..', '..', 'app', 'assets', 'fonts')
 os.makedirs(GFX, exist_ok=True); os.makedirs(CLIPS, exist_ok=True)
 
 W, H, M = 1920, 1080, 64
