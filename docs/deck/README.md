@@ -25,9 +25,11 @@ It was built as a claude.ai "Slides" artifact (16:9, 1920x1080 per slide). These
 
 (`bench_done.png`, `worker_camera.png`, `invite_sheet.png` and `role.png` were uploaded too but are not used yet.)
 
-3. Fill the placeholders before exporting: `[Your full name]` and `[Project ID]` (cover), `[demo video link]` (closing).
+3. Fill the placeholders before exporting: `[Project ID]` (cover) and `[demo video link]` (closing).
 4. Export as PDF, upload it to Google Drive, share as "Anyone with the link: Viewer", and paste that link in
    the form.
+
+**PDF export:** `python3 tools/deck_pdf.py` prints every slide (1920x1080) to `docs/deck/DeviceMesh-SNH26.pdf` with Chrome, using the screenshots in `docs/screens/` and the app's fonts.
 
 Without Claude: the slides are plain HTML/CSS. Put `deck.css` and the slide sections into one HTML page
 (each `section` 1920x1080) and print it to PDF from Chrome, or rebuild them by hand in Google Slides or

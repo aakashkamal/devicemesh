@@ -4,6 +4,8 @@
 
 SNH'26 App Dev track, problem SNH-AD-04: *DeviceMesh: Phones That Cooperatively Become One Computer*.
 
+**Demo video (4:42):** https://youtu.be/qrgl-bTeEaA
+
 ## The problem
 
 A drawer of old phones holds a lot of idle compute, sensors and radios, but each phone is an island. Pooling them normally needs a server, an account or a rooted device. DeviceMesh needs only a shared LAN and a one-time pairing.
@@ -199,6 +201,8 @@ Laptop-process simulation (`dart run bin/sim.dart --scale`, 300 synthetic convol
 ## AI tools and third-party disclosure
 
 Claude Code (Anthropic) was used as a coding assistant. The participant designed the system, directed the work and reviewed the code.
+
+**Demo video:** edited with ffmpeg (`tools/video/`); the narration script and timings are in `docs/voiceover.md`.
 
 **App (`app/pubspec.yaml`):** flutter, cupertino_icons, flutter_riverpod, nsd, device_info_plus, battery_plus, network_info_plus, shared_preferences, uuid, wakelock_plus, mobile_scanner, qr_flutter, animations, permission_handler, path_provider, share_plus, mesh_core (local), tflite_flutter, camera, record, app_links, image, crypto. Dev: flutter_test, flutter_lints, flutter_launcher_icons.
 

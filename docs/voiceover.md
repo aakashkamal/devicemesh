@@ -3,8 +3,8 @@
 The edited video (`~/Movies/DeviceMesh-demo.mp4`) is silent. Each line below starts at the time shown; read at a calm
 pace, about 150 words a minute. Silence between lines is fine: the screen carries those moments.
 
-**Option B, record yourself:** play the video muted on the Mac, start a voice recording (QuickTime → File → New
-Audio Recording), press play on both together and read along from 0:00. Quiet room, about 20 cm from the mic.
+**Recording:** record the whole script in one take (`docs/voiceover_tts.txt` has one paragraph per line below);
+`python3 tools/video/mix_voice.py <take>` splits it at the paragraph pauses and starts each paragraph at its time.
 
 Every line says only what is on screen at that moment (checked against the cut, frame by frame).
 
