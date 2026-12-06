@@ -42,3 +42,6 @@ GoogleService-Info.plist
 
 # Exported deck: carries the Project ID (registered email)
 docs/deck/*.pdf
+
+# Private notes (judge prep), never published
+notes/
