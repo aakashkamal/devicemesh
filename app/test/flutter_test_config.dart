@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// The screen goldens in docs/screens were rendered on macOS. Text is
+/// The screen goldens in test/goldens/screens were rendered on macOS. Text is
 /// rasterised differently on Windows and Linux (2-13 % of pixels differ with
 /// no visible change), so off macOS a mismatch is reported but does not fail
 /// the run; the screens are still built, so layout errors and exceptions still

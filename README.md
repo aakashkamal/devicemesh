@@ -1,5 +1,7 @@
 # DeviceMesh
 
+[![tests](https://github.com/aakashkamal/devicemesh/actions/workflows/tests.yml/badge.svg)](https://github.com/aakashkamal/devicemesh/actions/workflows/tests.yml)
+
 Pair a few phones on the same Wi-Fi with one QR code and they start working as one machine. One phone's camera
 feeds frames to the others, every phone runs object detection on its share of the work, and if a phone drops out,
 its work moves to the rest.
@@ -152,6 +154,10 @@ coordinator only keeps the latest frame to draw the boxes. Each phone shows when
 switch it off at any time. A recorded benchmark dataset stays on the phone that recorded it.
 
 ## Build and run
+
+**To try it without building:** install the APK from the
+[latest release](https://github.com/aakashkamal/devicemesh/releases/latest) on two or more Android 8+ phones on the
+same Wi-Fi (Android asks you to allow installs from your browser or file manager the first time).
 
 You need Flutter (Dart SDK ^3.11.4). For Android: the Android SDK, JDK 17 and phones or emulators on Android 8+
 (minSdk 26). For iOS: Xcode and CocoaPods, iOS 15.5+ (the simulator build is arm64-only, so an Apple-silicon Mac).
