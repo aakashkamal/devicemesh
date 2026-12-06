@@ -392,18 +392,17 @@ class _HearingPanel extends StatelessWidget {
           const SizedBox(height: 10),
           Text('Computed on', style: T.caption(C.ink3)),
           const SizedBox(height: 2),
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 5),
-              child: Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(color: nodeColor(by), shape: BoxShape.circle)),
-            ),
+          // One line: clips move between phones every few seconds, so a name
+          // that wrapped would make the card jump on each change.
+          Row(children: [
+            Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: nodeColor(by), shape: BoxShape.circle)),
             const SizedBox(width: 6),
             Expanded(
                 child: Text(name(by),
-                    style: T.chip(), maxLines: 2, overflow: TextOverflow.ellipsis)),
+                    style: T.chip(), maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
         ],
       ]),

@@ -311,10 +311,15 @@ class LiveFrame extends StatelessWidget {
                   if (v.computedBy != null)
                     // Bottom-left: detection labels sit above their boxes, so
                     // the top edge is where they collide.
+                    // Both edges set so a long phone name ends in "…" inside
+                    // the frame instead of running past it.
                     Positioned(
                         left: 10,
+                        right: 10,
                         bottom: 10,
-                        child: NodeTag(name: name(v.computedBy!), id: v.computedBy!)),
+                        child: Align(
+                            alignment: Alignment.bottomLeft,
+                            child: NodeTag(name: name(v.computedBy!), id: v.computedBy!))),
                 ]),
         ),
       ),

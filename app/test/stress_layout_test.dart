@@ -6,6 +6,7 @@ import 'package:devicemesh/screens/join_screen.dart';
 import 'package:devicemesh/screens/join_sheets.dart';
 import 'package:devicemesh/screens/role_screen.dart';
 import 'package:devicemesh/screens/sheets.dart';
+import 'package:devicemesh/screens/vision_screen.dart' show LiveFrame, NodeTag;
 import 'package:devicemesh/screens/worker_screen.dart';
 import 'package:devicemesh/services/bench_controller.dart';
 import 'package:devicemesh/services/device_profile.dart';
@@ -14,6 +15,7 @@ import 'package:devicemesh/services/models.dart';
 import 'package:devicemesh/services/sentry.dart';
 import 'package:devicemesh/services/worker_controller.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mesh_core/mesh_core.dart' hide MeshMetrics;
@@ -240,6 +242,35 @@ void main() {
         await t.drag(find.byType(Scrollable).first, const Offset(0, -400));
         await t.pump(const Duration(milliseconds: 200));
       }
+    });
+
+    // A default device name is often one long word (an emulator's is
+    // "sdk_gphone64_arm64"). It can't wrap at a space, and a tag past the
+    // frame's edge is clipped without any layout error, so check the geometry.
+    testWidgets('scene with one-word names stays inside its cards $tag', (t) async {
+      const w1 = 'sdk_gphone64_arm64_abcde', w2 = 'sdk_gphone64_arm64_vwxyz';
+      final img = (await t.runAsync(fakeFrame))!;
+      await pump(t, const CoordinatorShell(), [
+        coord(secureState(nodes: [camNode('a', w1), camNode('b', w2)])),
+        visionProvider.overrideWith(() => FakeVision(
+            LiveState(running: true, nodeId: 'a', frame: img, computedBy: 'a', fpsIn: 7))),
+        soundProvider.overrideWith(() => FakeSound(const LiveState(
+            running: true,
+            nodeId: 'b',
+            computedBy: 'b',
+            labels: [SoundLabel('Silence', 0.8)]))),
+      ]);
+      await openScene(t);
+      final frame = t.getRect(find.byType(LiveFrame));
+      final nodeTag = t.getRect(find.byType(NodeTag));
+      expect(frame.left <= nodeTag.left && nodeTag.right <= frame.right, isTrue,
+          reason: 'name tag $nodeTag runs outside the camera frame $frame');
+      // "Computed on" under the sound stays one line, so the card does not
+      // change height each time the work moves to another phone.
+      final by = t.renderObject<RenderParagraph>(find.text(w2).last);
+      final fontSize = by.text.style!.fontSize!;
+      expect(by.size.height, lessThan(fontSize * scale * 1.9),
+          reason: '"$w2" wrapped onto more than one line');
     });
 
     testWidgets('sound screen $tag', (t) async {
