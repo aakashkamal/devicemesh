@@ -1,7 +1,7 @@
 # Voice-over for the demo video (4:42)
 
-The edited video (`~/Movies/DeviceMesh-demo.mp4`) is silent. Each line below starts at the time shown; read at a calm
-pace, about 150 words a minute. Silence between lines is fine: the screen carries those moments.
+The narration for the demo video. Each line below starts at the time shown in the video, read at a calm pace of
+about 150 words a minute. Silence between lines is fine: the screen carries those moments.
 
 **Recording:** record the whole script in one take (`docs/voiceover_tts.txt` has one paragraph per line below);
 `python3 tools/video/mix_voice.py <take>` splits it at the paragraph pauses and starts each paragraph at its time.

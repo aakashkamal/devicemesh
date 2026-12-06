@@ -1,8 +1,8 @@
 # DeviceMesh — design system
 
-Direction: calm, physical, "smart-home hardware" feel. Warm grey world, frosted glass tiles,
-one roasted-coffee accent that only marks what is *live/active*. Big confident display type.
-No gradients-for-decoration, no purple, no emoji, no drop-shadow soup, no generic Material look.
+The look I went for is calm and physical, a bit like smart-home hardware: a warm grey background, frosted glass
+tiles, and one coffee-brown accent that only marks what is live or active. Display type is large. I kept away
+from decorative gradients, heavy shadows and the stock Material look.
 
 ## Color
 | Token | Value | Use |
