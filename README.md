@@ -212,6 +212,12 @@ by the tablet's camera and EfficientDet-Lite0. Measured on 5 December 2026:
 - **Samsung Galaxy Tab A8** (SM-X205, Android 14, arm64): camera
 - **Samsung Galaxy M13 5G** (SM-M136B, Android 14, 32-bit userspace): microphone
 
+About the cables in the demo video: they connect the phones to the Mac, not to each other. They kept the phones
+charging through the stress tests (a phone low on battery slows down, and the scheduler gives it less work),
+recorded the phone screens for the video, installed the builds, and in some failure tests force-stopped the app to
+simulate a crash. The mesh never used them: the phones find each other, pair and send every frame and result over
+Wi-Fi, and the app has no USB code. Every number in the video and on this page comes from these live runs.
+
 | Phones doing the work | Wall time | Throughput | Frames lost |
 |---|---|---|---|
 | OnePlus alone | ≈7.9 s | 12.7 fps | 0 |
