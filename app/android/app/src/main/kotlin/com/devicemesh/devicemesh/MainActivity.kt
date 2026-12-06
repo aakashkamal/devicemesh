@@ -1,10 +1,29 @@
 package com.devicemesh.devicemesh
 
+import android.content.Context
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
+import io.flutter.embedding.engine.dart.DartExecutor
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    // One engine for the whole process, not one per activity. Android recreates
+    // the activity for changes the manifest can't opt out of, such as new
+    // wallpaper colours being applied to the app, which also happens just after
+    // a fresh install. With an engine per activity that restarted the app, and
+    // the running mesh with it, and the camera plugin crashed when an answer
+    // reached the engine it had just been detached from. Now a recreated
+    // activity attaches to the same running engine.
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        FlutterEngineCache.getInstance().get(ENGINE_ID)
+            ?: FlutterEngine(context.applicationContext).also {
+                it.dartExecutor.executeDartEntrypoint(DartExecutor.DartEntrypoint.createDefault())
+                FlutterEngineCache.getInstance().put(ENGINE_ID, it)
+            }
+
+    override fun shouldDestroyEngineWithHost(): Boolean = false
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Back on a running mesh must not destroy the activity (and the mesh
@@ -40,5 +59,9 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private companion object {
+        const val ENGINE_ID = "main"
     }
 }

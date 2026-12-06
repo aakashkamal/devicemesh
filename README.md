@@ -255,6 +255,10 @@ the emulators, a join link opened right at launch could join before the app had 
 ended up with the same empty id and the second was refused. Last, on the OnePlus: a long one-word phone name
 (an emulator's is `sdk_gphone64_arm64`) ran out of the camera card and made the sound card jump each time the work
 moved, and a scene that lost its only other phone showed "No phones yet" instead of saying it was waiting.
+Installing the APK fresh on a just-booted emulator found one more: Android recreates the app's activity when it
+applies new system colours or overlays, which it can do right after an install, and each new activity started a
+fresh Flutter engine. That reset a running mesh, and the camera plugin crashed if it answered the engine it had just
+left. The app now keeps one engine for the process, so the mesh carries on and nothing crashes.
 
 ### Simulator (laptop processes, not phones)
 
