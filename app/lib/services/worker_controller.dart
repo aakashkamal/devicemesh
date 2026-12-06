@@ -307,7 +307,8 @@ class WorkerController extends Notifier<WorkerState> {
     await prefs.setString('identity', jsonEncode(await id.toJson()));
     final ml = ref.read(mlServiceProvider);
     await ml.load();
-    final w = MeshWorker(profile.nodeId, const MeshConfig(enableFailover: true, standbyPort: 47800),
+    final nodeId = await ctl.ensureNodeId();
+    final w = MeshWorker(nodeId, const MeshConfig(enableFailover: true, standbyPort: 47800),
         capsProvider: ctl.buildCaps,
         identity: id,
         logger: kDebugMode ? (m) => debugPrint('DM_W $m') : null);

@@ -76,7 +76,7 @@ class CoordinatorController extends Notifier<CoordinatorState> {
     state = CoordinatorState(
         phase: CoordPhase.starting, meshId: meshId, meshName: profile.name);
     try {
-      final nodeId = profile.nodeId.isEmpty ? const Uuid().v4() : profile.nodeId;
+      final nodeId = await ref.read(deviceProfileProvider.notifier).ensureNodeId();
       final localOn = prefs.getBool('localCompute') ?? true;
       final encOn = prefs.getBool('encryption') ?? true;
       // Workers keep a standby server; if this phone goes silent the

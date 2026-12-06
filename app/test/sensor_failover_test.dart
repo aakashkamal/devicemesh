@@ -58,6 +58,13 @@ void main() {
     expect(pickSensorPhone(nodes, 'camera', without: 'tab'), isNull);
   });
 
+  test('with no phone to skip, any sharing phone qualifies, whatever its id', () {
+    // Regression: resume used '' to mean "skip nobody", which skipped a phone
+    // whose id really was empty.
+    expect(pickSensorPhone([phone('')], 'camera')?.id, '');
+    expect(pickSensorPhone([phone('tab')], 'camera')?.id, 'tab');
+  });
+
   autoResume();
 }
 

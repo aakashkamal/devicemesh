@@ -57,7 +57,7 @@ step "install"
 for p in "${PORTS[@]}"; do
   S="emulator-$p"
   for try in 1 2 3; do "$ADB" -s "$S" install -r "$APK" >/dev/null 2>&1 && break; sleep 3; done
-  for perm in CAMERA RECORD_AUDIO; do "$ADB" -s "$S" shell pm grant $PKG android.permission.$perm >/dev/null 2>&1; done
+  for perm in CAMERA RECORD_AUDIO POST_NOTIFICATIONS; do "$ADB" -s "$S" shell pm grant $PKG android.permission.$perm >/dev/null 2>&1; done
   "$ADB" -s "$S" shell am force-stop $PKG
   "$ADB" -s "$S" logcat -c
   "$ADB" -s "$S" shell input keyevent KEYCODE_WAKEUP

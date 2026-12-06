@@ -53,13 +53,26 @@ class DeviceProfileController extends Notifier<DeviceProfileState> {
       DeviceProfileState(cores: Platform.numberOfProcessors);
 
   /// Loads persisted identity then benchmarks once.
+  Future<String>? _idLoad;
+
+  /// This phone's stable node id, loaded (or created once) from storage. A join
+  /// link opened at launch can arrive before [init] has run; joining with an
+  /// empty id made two phones share one id, and the coordinator then refused
+  /// the second as a different key for a pinned node.
+  Future<String> ensureNodeId() => _idLoad ??= () async {
+        final prefs = await SharedPreferences.getInstance();
+        var id = prefs.getString('nodeId');
+        if (id == null || id.isEmpty) {
+          id = const Uuid().v4();
+          await prefs.setString('nodeId', id);
+        }
+        if (state.nodeId.isEmpty) state = state.copyWith(nodeId: id);
+        return id;
+      }();
+
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    var id = prefs.getString('nodeId');
-    if (id == null) {
-      id = const Uuid().v4();
-      await prefs.setString('nodeId', id);
-    }
+    final id = await ensureNodeId();
     var model = Platform.isIOS ? 'iPhone' : 'Android phone';
     try {
       if (Platform.isIOS) {

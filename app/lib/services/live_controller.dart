@@ -28,10 +28,9 @@ class SoundLabel {
 /// The phone to take over [sensor] ('camera' or 'mic') from [without]: a worker, alive,
 /// has the sensor and shares it; one that is not [avoid] (the other stream's
 /// phone in a scene) if there is one.
-NodeView? pickSensorPhone(List<NodeView> nodes, String sensor,
-    {required String without, String? avoid}) {
+NodeView? pickSensorPhone(List<NodeView> nodes, String sensor, {String? without, String? avoid}) {
   bool ok(NodeView n) =>
-      n.id != without &&
+      (without == null || n.id != without) &&
       !n.isLocal && // the pickers never offer the coordinator's own sensors
       n.alive &&
       (sensor == 'camera'
@@ -256,7 +255,7 @@ abstract class LiveController extends Notifier<LiveState> {
   void _resume(List<NodeView> nodes) {
     if (!state.waiting || state.running || state.starting) return;
     final busy = ref.read(this is VisionController ? soundProvider : visionProvider).nodeId;
-    final next = pickSensorPhone(nodes, sensor, without: '', avoid: busy);
+    final next = pickSensorPhone(nodes, sensor, avoid: busy);
     if (next == null) return;
     // Stop watching first: the timeline row below is itself a mesh update.
     _stopWaiting();
