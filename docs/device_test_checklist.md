@@ -55,4 +55,4 @@ Tick each box; write observations in the Result column. Build: `flutter build ap
 - Keep screens on (the app holds a wakelock while active).
 
 ## Record results
-Fill the README "Real phones" table: wall time for 1/2/3 phones, throughput, fps in/out, failure detection time, chunks lost, device models, date, Wi-Fi band.
+Add new runs to the README "Real phones" results: wall time per phone count, throughput, fps in/out, failure detection time, chunks lost, device models, date, Wi-Fi band.

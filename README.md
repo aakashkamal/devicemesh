@@ -167,7 +167,7 @@ cd app
 flutter pub get
 flutter run                          # debug on a connected device
 flutter build apk --release --target-platform android-arm,android-arm64   # one APK for phones
-tools/build_release.sh               # check.sh, then split-per-ABI and universal APKs
+../tools/build_release.sh            # check.sh, then split-per-ABI and universal APKs
 flutter build ios --simulator        # iOS Simulator build (no signing needed)
 ```
 
