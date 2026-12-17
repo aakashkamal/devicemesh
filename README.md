@@ -6,9 +6,6 @@ Pair a few phones on the same Wi-Fi with one QR code and they start working as o
 feeds frames to the others, every phone runs object detection on its share of the work, and if a phone drops out,
 its work moves to the rest.
 
-Built for SNH'26 (App Development track), problem SNH-AD-04: *DeviceMesh: Phones That Cooperatively Become One
-Computer*.
-
 **Demo video (4:42):** https://youtu.be/qrgl-bTeEaA
 
 ## Why
@@ -34,9 +31,9 @@ data on the phones.
 - **Distributed benchmark.** A recorded set of 100 frames is split across the mesh and timed. You can cut a phone
   off in the middle of a run and it still finishes with nothing lost. Results export to CSV.
 
-## How it covers SNH-AD-04
+## Features and where they are in the code
 
-| Requirement | How | Where in the code |
+| Feature | How | Where in the code |
 |---|---|---|
 | Multi-device discovery | The coordinator advertises over mDNS/NSD; phones can also scan a QR invite or type an address and code | `app/lib/services/nsd_discovery.dart`, `packages/mesh_core/lib/src/discovery.dart`, `app/lib/screens/join_screen.dart`, `join_sheets.dart` |
 | Capability exchange | Each phone sends its cores, CPU score, RAM, battery, charging state, camera, mic and models when it joins and every 10 s | `packages/mesh_core/lib/src/model/capabilities.dart`, `worker/worker.dart`, `app/lib/services/device_profile.dart` |
